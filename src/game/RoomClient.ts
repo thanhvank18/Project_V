@@ -268,7 +268,7 @@ export class RoomClient implements EnginePort {
     const local = new GameEngine(Math.random, this.progress, word => {
       this.seen.add(word.answer); this.onWordSeen(this.words.get(word.answer) ?? word);
     }, this.customDeck ? [...this.words.values()] : vocabularyForLanguage([...this.words.values()], language),
-    { damageMode: this.customDeck?.damageMode ?? 'health' });
+    { damageMode: this.customDeck?.damageMode ?? 'health', arcade: true });
     local.setHero(this.preferredHero);
     return local;
   }
@@ -313,6 +313,7 @@ export class RoomClient implements EnginePort {
   typeKey(key: string): void { if (!this.activeDeck()) return; if (this.state.status === 'offline') this.local.typeKey(key); else this.command({ kind: 'type', key }); }
   cycleTarget(direction = 1): void { if (!this.activeDeck()) return; if (this.state.status === 'offline') this.local.cycleTarget(direction); else this.command({ kind: 'cycle', direction: direction < 0 ? -1 : 1 }); }
   useItem(item: ItemKind): void { if (!this.activeDeck()) return; if (this.state.status === 'offline') this.local.useItem(item); else this.command({ kind: 'item', item }); }
+  chooseUpgrade(index: number): void { if (!this.activeDeck()) return; if (this.state.status === 'offline') this.local.chooseUpgrade(index); else this.command({ kind: 'upgrade', index }); }
   interactWorld(): void { if (!this.activeDeck()) return; if (this.state.status === 'offline') this.local.interactWorld(); else this.command({ kind: 'interact' }); }
   pause(): void {
     if (this.state.status === 'offline') this.local.pause();

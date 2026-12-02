@@ -2,6 +2,8 @@ import type { HeroSkillVisualKind } from './heroSkills';
 
 export type EnemyKind = 'normal' | 'runner' | 'armored' | 'tank';
 export type EnemyRole = 'melee' | 'shield' | 'ranged' | 'summoner';
+export type EliteKind = 'juggernaut' | 'splitter' | 'sprinter';
+export type BossVariant = 'tank' | 'brood' | 'ravager' | 'furnace';
 export type AttackKind = 'melee' | 'slam' | 'charge' | 'ranged' | 'summon';
 export type WorldObjectKind = 'barrel' | 'gate' | 'healing-zone';
 export interface WorldObject {
@@ -40,6 +42,7 @@ export interface Enemy {
   /** Cosmetic identity; optional for legacy fixtures and snapshots. */
   appearanceId?: string;
   role?: EnemyRole; formationId?: number;
+  elite?: EliteKind; bossVariant?: BossVariant;
   summons?: number; attackSequence?: number;
   attackKind?: AttackKind; attackTargetX?: number; attackStartX?: number;
   attackTargetPlayerId?: string;
@@ -86,9 +89,11 @@ export interface Snapshot {
   momentum?: { level: number; streak: number; multiplier: number; remaining: number };
   world?: { nearby: { id: number; kind: WorldObjectKind; label: string; charges: number; state: WorldObject['state'] } | null; healingProgress: number };
   party?: { selfId: string; players: PartyPlayer[] };
+  /** A pending pick-one-of-three and what this player already owns. */
+  upgrades?: { offer: { id: string; name: string; description: string }[]; owned: { id: string; name: string; stacks: number }[]; nextAt: number };
 }
 export interface GameEvent {
-  type: 'shot' | 'jam' | 'hit' | 'enemy-death' | 'armor-break' | 'player-hurt' | 'boss-warning' | 'boss-phase' | 'boss-defeat' | 'game-over' | 'vocabulary-complete' | 'pickup' | 'attack' | 'attack-impact' | 'hero-skill' | 'world-interact' | 'world-hit' | 'world-explosion' | 'formation' | 'momentum';
+  type: 'shot' | 'jam' | 'hit' | 'enemy-death' | 'armor-break' | 'player-hurt' | 'boss-warning' | 'boss-phase' | 'boss-defeat' | 'game-over' | 'vocabulary-complete' | 'pickup' | 'attack' | 'attack-impact' | 'hero-skill' | 'world-interact' | 'world-hit' | 'world-explosion' | 'formation' | 'momentum' | 'upgrade' | 'upgrade-offer';
   enemyId?: number; x?: number; glyph?: string; duration?: number; effective?: boolean;
   shotId?: number; challengeId?: number; firedAt?: number; impactAt?: number; item?: ItemKind;
   enemyKind?: EnemyKind; bossPhase?: number; targetX?: number; sourceX?: number;
@@ -138,6 +143,7 @@ export interface EnginePort {
   resume(): void;
   toMenu(): void;
   useItem(item: ItemKind): void;
+  chooseUpgrade?(index: number): void;
   snapshot(): Snapshot;
   drainEvents(): GameEvent[];
 }

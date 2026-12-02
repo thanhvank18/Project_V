@@ -4031,6 +4031,16 @@ function createChallenge(word, kind, id, rng = Math.random) {
 // src/game/worldLayout.ts
 var WORLD_WIDTH = 6400;
 var VIEW_WIDTH = 1280;
+var DISTRICTS = [
+  { name: "Ph\u1ED1 c\u0169", start: 0, color: 6716571 },
+  { name: "C\xF4ng vi\xEAn", start: 1280, color: 5212283 },
+  { name: "Ga b\u1ECF hoang", start: 2560, color: 9205352 },
+  { name: "B\u1EDD s\xF4ng", start: 3840, color: 5602967 },
+  { name: "Khu nh\xE0 m\xE1y", start: 5120, color: 8550285 }
+];
+function getDistrictAt(x) {
+  return DISTRICTS[Math.max(0, Math.min(DISTRICTS.length - 1, Math.floor(x / VIEW_WIDTH)))];
+}
 var cameraTarget = (playerX) => Math.max(0, Math.min(WORLD_WIDTH - VIEW_WIDTH, playerX - VIEW_WIDTH / 2));
 
 // src/game/learningProgression.ts
@@ -8917,11 +8927,114 @@ function createActorState(heroId, x) {
     queuedChallengeId: null,
     approachTargetId: null,
     nextMeleeShotAt: 0,
-    combatPaused: false
+    combatPaused: false,
+    upgrades: {},
+    upgradeOffer: [],
+    upgradeWords: 0
   };
 }
 
+// src/game/upgrades.ts
+var same = (text2) => ({ melee: text2, ranged: text2 });
+var UPGRADES = {
+  pierce: {
+    id: "pierce",
+    max: 2,
+    name: { melee: "Ki\u1EBFm kh\xED xuy\xEAn", ranged: "\u0110\u1EA1n xuy\xEAn" },
+    description: same("M\u1ED7i ch\u1EEF tr\xFAng c\xF2n l\xE0m kh\u1EF1ng th\xEAm 1 zombie g\u1EA7n m\u1EE5c ti\xEAu")
+  },
+  lifesteal: {
+    id: "lifesteal",
+    max: 3,
+    name: { melee: "K\u1EBFt li\u1EC5u h\xFAt m\xE1u", ranged: "H\xFAt sinh l\u1EF1c" },
+    description: same("M\u1ED7i t\u1EEB ho\xE0n th\xE0nh h\u1ED3i 3 HP")
+  },
+  "clean-crit": {
+    id: "clean-crit",
+    max: 1,
+    name: same("Ch\xED m\u1EA1ng s\u1EA1ch"),
+    description: same("T\u1EEB g\xF5 kh\xF4ng sai g\xE2y g\u1EA5p \u0111\xF4i s\xE1t th\u01B0\u01A1ng, ph\xE1 gi\xE1p ngay")
+  },
+  vitality: {
+    id: "vitality",
+    max: 3,
+    name: same("Da th\xE9p"),
+    description: same("+20 HP t\u1ED1i \u0111a v\xE0 h\u1ED3i 20 HP")
+  },
+  focus: {
+    id: "focus",
+    max: 2,
+    name: same("T\u1EADp trung"),
+    description: same("K\u1EF9 n\u0103ng anh h\xF9ng c\u1EA7n \xEDt h\u01A1n 1 ch\u1EEF \u0111\xFAng")
+  },
+  swift: {
+    id: "swift",
+    max: 2,
+    name: same("Nhanh nh\u1EB9n"),
+    description: { melee: "Ch\u1EA1y v\xE0 nh\u1EA3y v\xE0o k\u1EBFt li\u1EC5u nhanh h\u01A1n 15%", ranged: "Ch\u1EA1y nhanh h\u01A1n 15%" }
+  },
+  frost: {
+    id: "frost",
+    max: 1,
+    name: same("H\xE0n kh\xED"),
+    description: same("M\u1ED7i ch\u1EEF tr\xFAng l\xE0m m\u1EE5c ti\xEAu ch\u1EADm 35% trong 1,5 gi\xE2y")
+  },
+  shockwave: {
+    id: "shockwave",
+    max: 2,
+    name: { melee: "Ch\xE9m ch\u1EA5n \u0111\u1ED9ng", ranged: "N\u1ED5 ch\u1EA5n \u0111\u1ED9ng" },
+    description: same("Ho\xE0n th\xE0nh t\u1EEB \u0111\u1EA9y l\xF9i zombie quanh m\u1EE5c ti\xEAu")
+  },
+  scavenger: {
+    id: "scavenger",
+    max: 2,
+    name: same("Nh\u1EB7t nh\u1EA1nh"),
+    description: same("T\u0103ng c\u01A1 h\u1ED9i nh\u1EB7t v\u1EADt ph\u1EA9m khi h\u1EA1 zombie")
+  }
+};
+var UPGRADE_IDS = Object.keys(UPGRADES);
+var upgradeMilestone = (picks) => 5 + picks * 6 + picks * (picks - 1);
+function rollUpgradeOffer(owned, random) {
+  const pool = UPGRADE_IDS.filter((id) => (owned[id] ?? 0) < UPGRADES[id].max);
+  const offer = [];
+  while (offer.length < 3 && pool.length) {
+    const fraction = random();
+    const index = Math.floor((Number.isFinite(fraction) ? Math.max(0, Math.min(0.999999, fraction)) : 0) * pool.length);
+    offer.push(pool.splice(index, 1)[0]);
+  }
+  return offer;
+}
+
+// src/game/specialEnemies.ts
+var ELITES = {
+  juggernaut: { label: "Tinh anh \xB7 Kh\u1ED5ng l\u1ED3", notice: "Tinh anh Kh\u1ED5ng l\u1ED3! Ch\u1EEF th\u01B0\u1EDDng kh\xF4ng l\xE0m n\xF3 kh\u1EF1ng, ch\u1EC9 ch\u1EEF cu\u1ED1i m\u1EDBi \u0111\u1EA9y l\xF9i.", tint: 16747130, scale: 1.18 },
+  splitter: { label: "Tinh anh \xB7 Ph\xE2n b\xE0o", notice: "Tinh anh Ph\xE2n b\xE0o! H\u1EA1 n\xF3 s\u1EBD t\xE1ch ra 2 zombie ch\u1EA1y nhanh.", tint: 11989114, scale: 1.08 },
+  sprinter: { label: "Tinh anh \xB7 B\xF3ng ma", notice: "Tinh anh B\xF3ng ma! Lao r\u1EA5t nhanh, c\u1EAFn xong r\xFAt lui xa.", tint: 11127039, scale: 0.96 }
+};
+var ELITE_KINDS = Object.keys(ELITES);
+var ELITE_FROM_WORDS = 12;
+var BOSSES = {
+  tank: { label: "Tank B\u1EA3o H\u1ED9", warning: "C\u1EA2NH B\xC1O: Tank B\u1EA3o H\u1ED9! Boss kh\xF4ng kh\u1EF1ng khi tr\xFAng ch\u1EEF.", defeat: "Tank \u0111\xE3 b\u1ECB h\u1EA1! +20 HP \xB7 +1000 \u0111i\u1EC3m. Sinh t\u1ED3n ti\u1EBFp t\u1EE5c!", tint: 16777215 },
+  brood: { label: "M\u1EB9 B\u1EA7y Ga Hoang", warning: "C\u1EA2NH B\xC1O: M\u1EB9 B\u1EA7y! N\xF3 g\u1ECDi th\xEAm zombie, h\u1EA1 nhanh tr\u01B0\u1EDBc khi b\u1ECB v\xE2y.", defeat: "M\u1EB9 B\u1EA7y \u0111\xE3 b\u1ECB h\u1EA1! +20 HP \xB7 +1000 \u0111i\u1EC3m. Sinh t\u1ED3n ti\u1EBFp t\u1EE5c!", tint: 13235610 },
+  ravager: { label: "K\u1EBB C\xE0n Qu\xE9t B\u1EDD S\xF4ng", warning: "C\u1EA2NH B\xC1O: K\u1EBB C\xE0n Qu\xE9t! N\xF3 lao li\xEAn t\u1EE5c, n\xE9 kh\u1ECFi v\u1EA1ch \u0111\u1ECF.", defeat: "K\u1EBB C\xE0n Qu\xE9t \u0111\xE3 b\u1ECB h\u1EA1! +20 HP \xB7 +1000 \u0111i\u1EC3m. Sinh t\u1ED3n ti\u1EBFp t\u1EE5c!", tint: 10474239 },
+  furnace: { label: "L\xF2 Thi\xEAu Nh\xE0 M\xE1y", warning: "C\u1EA2NH B\xC1O: L\xF2 Thi\xEAu! N\xF3 ph\xF3ng l\u1EEDa v\xE0o ch\u1ED7 b\u1EA1n \u0111\u1EE9ng, \u0111\u1EEBng \u0111\u1EE9ng y\xEAn.", defeat: "L\xF2 Thi\xEAu \u0111\xE3 b\u1ECB h\u1EA1! +20 HP \xB7 +1000 \u0111i\u1EC3m. Sinh t\u1ED3n ti\u1EBFp t\u1EE5c!", tint: 16754795 }
+};
+var BOSS_ORDER = ["tank", "brood", "ravager", "furnace"];
+function bossVariantFor(districtIndex, bossKills) {
+  return BOSS_ORDER[Math.min(BOSS_ORDER.length - 1, Math.max(bossKills, districtIndex - 1, 0))];
+}
+
 // src/game/engine.ts
+function hashRoll(...values) {
+  let h = 2654435769;
+  for (const value of values) {
+    h = Math.imul(h ^ (value | 0), 2246822507);
+    h ^= h >>> 13;
+    h = Math.imul(h, 3266489909);
+    h ^= h >>> 16;
+  }
+  return (h >>> 0) / 4294967296;
+}
 var PLAYER_X = 640;
 var PLAYER_SPEED = 160;
 var FIRST_SPAWN_MS = 4500;
@@ -8929,6 +9042,7 @@ var spawnInterval = (words) => Math.max(2800, 5200 - words * 40);
 var LEAP_SPEED_BONUS = 3;
 var PLAYER_BOUNDS = { min: 240, max: WORLD_WIDTH - 240 };
 var BOSS_SLAM_RANGE = 300;
+var FURNACE_RADIUS = 110;
 var JAM_MS = 300;
 var STUN_MS = { normal: 300, runner: 300, armored: 300, tank: 0 };
 var ENEMY_SPEED = { normal: 14, runner: 33, armored: 10, tank: 7 };
@@ -8941,6 +9055,7 @@ var GameEngine = class {
     this.random = random;
     this.onWordSeen = onWordSeen;
     this.damageMode = options.damageMode === "one-hit" ? "one-hit" : "health";
+    this.arcade = options.arcade === true;
     this.hp = this.playerMaxHp();
     this.deck = new WordDeck(bank, random);
     if (progress) this.setProgress(progress);
@@ -8956,6 +9071,7 @@ var GameEngine = class {
   movement = 0;
   hp = 100;
   damageMode;
+  arcade;
   score = 0;
   combo = 0;
   bestCombo = 0;
@@ -9017,6 +9133,9 @@ var GameEngine = class {
   approachTargetId = null;
   nextMeleeShotAt = 0;
   combatPaused = false;
+  upgrades = {};
+  upgradeOffer = [];
+  upgradeWords = 0;
   captureActor() {
     return {
       playerX: this.playerX,
@@ -9044,7 +9163,10 @@ var GameEngine = class {
       queuedChallengeId: this.queuedChallengeId,
       approachTargetId: this.approachTargetId,
       nextMeleeShotAt: this.nextMeleeShotAt,
-      combatPaused: this.combatPaused
+      combatPaused: this.combatPaused,
+      upgrades: this.upgrades,
+      upgradeOffer: this.upgradeOffer,
+      upgradeWords: this.upgradeWords
     };
   }
   syncActor() {
@@ -9075,7 +9197,7 @@ var GameEngine = class {
       connected: actor.connected,
       x: actor.state.playerX,
       hp: actor.state.hp,
-      maxHp: this.playerMaxHp(actor.member.heroId),
+      maxHp: this.playerMaxHp(actor.member.heroId, actor.state.upgrades),
       targetId: actor.state.targetId
     }));
   }
@@ -9171,11 +9293,14 @@ var GameEngine = class {
     });
     return damage;
   }
-  playerMaxHp(heroId = this.heroId) {
-    return this.damageMode === "one-hit" ? 1 : getHeroCombat(heroId).maxHp;
+  playerMaxHp(heroId = this.heroId, upgrades = this.upgrades) {
+    return this.damageMode === "one-hit" ? 1 : getHeroCombat(heroId).maxHp + 20 * (upgrades.vitality ?? 0);
+  }
+  stacks(id) {
+    return this.upgrades[id] ?? 0;
   }
   newActor(heroId, x) {
-    return { ...createActorState(heroId, x), hp: this.playerMaxHp(heroId) };
+    return { ...createActorState(heroId, x), hp: this.playerMaxHp(heroId, {}) };
   }
   /** Refresh persisted learning history before the next run without recreating the renderer. */
   setProgress(progress) {
@@ -9211,6 +9336,10 @@ var GameEngine = class {
     this.hp = this.playerMaxHp();
     this.clearQueuedAttack();
     this.combatPaused = false;
+    this.upgrades = {};
+    this.upgradeOffer = [];
+    this.upgradeWords = 0;
+    this.hp = this.playerMaxHp();
     this.score = this.combo = this.bestCombo = this.kills = this.words = this.bossKills = 0;
     this.correctLetters = this.correctKeys = this.wrongKeys = 0;
     this.shotSequence = 0;
@@ -9269,6 +9398,7 @@ var GameEngine = class {
       if (this.countdown <= 0) this.phase = "playing";
     }
     if (this.phase !== "playing") return;
+    if (this.party.size <= 1 && this.upgradeOffer.length) return;
     while (remaining > 0 && this.phase === "playing") {
       const slice = Math.min(10, remaining);
       this.tick(slice);
@@ -9314,7 +9444,7 @@ var GameEngine = class {
       if (this.enemies.length <= 3) {
         if (this.spawn("tank", this.countSide(-1) > this.countSide(1) ? 1 : -1, void 0, false)) {
           this.nextBoss = Infinity;
-          this.inform("C\u1EA2NH B\xC1O: Tank B\u1EA3o H\u1ED9! Boss kh\xF4ng kh\u1EF1ng khi tr\xFAng ch\u1EEF.", 5e3);
+          this.inform(BOSSES[this.enemies.find((enemy) => enemy.kind === "tank")?.bossVariant ?? "tank"].warning, 5e3);
         } else this.nextBoss = this.clock + 3e4;
       }
     }
@@ -9324,7 +9454,9 @@ var GameEngine = class {
         const roll = this.rand();
         const kind = this.words >= 4 && roll > 0.82 ? "armored" : this.words >= 2 && roll > 0.55 ? "runner" : "normal";
         const side = this.countSide(-1) < this.countSide(1) ? -1 : this.countSide(1) < this.countSide(-1) ? 1 : this.rand() < 0.5 ? -1 : 1;
+        const elite = this.arcade && !boss && this.words >= ELITE_FROM_WORDS && !this.enemies.some((enemy) => enemy.elite) && hashRoll(this.runSequence, this.enemySequence, 17) < 0.16 ? ELITE_KINDS[Math.floor(hashRoll(this.runSequence, this.enemySequence, 29) * ELITE_KINDS.length)] : void 0;
         if (!boss && this.words >= 4 && this.clock >= this.nextFormationAt && this.enemies.length <= cap - 2) this.spawnFormation(side);
+        else if (elite) this.spawn(elite === "juggernaut" ? "armored" : elite === "sprinter" ? "runner" : "normal", side, void 0, true, "melee", void 0, elite);
         else this.spawn(kind, side);
       }
       this.nextSpawn = this.clock + spawnInterval(this.words);
@@ -9369,7 +9501,7 @@ var GameEngine = class {
           duration: 500
         });
       } else if (this.clock >= enemy.attackUntil) {
-        const damage = this.hurt(enemy.kind === "runner" ? 12 : enemy.kind === "armored" ? 18 : 15, enemy);
+        const damage = this.hurt(enemy.elite === "sprinter" ? 9 : enemy.elite === "juggernaut" ? 22 : enemy.kind === "runner" ? 12 : enemy.kind === "armored" ? 18 : 15, enemy);
         this.emit({
           type: "attack-impact",
           enemyId: enemy.id,
@@ -9380,8 +9512,8 @@ var GameEngine = class {
           hit: damage > 0,
           damage
         });
-        enemy.x += side * 105;
-        enemy.nextAttackAt = this.clock + 1800;
+        enemy.x += side * (enemy.elite === "sprinter" ? 200 : 105);
+        enemy.nextAttackAt = this.clock + (enemy.elite === "sprinter" ? 1300 : 1800);
         enemy.attackUntil = 0;
       }
     }
@@ -9398,7 +9530,7 @@ var GameEngine = class {
     if (!direction) return;
     const knightAdvance = this.heroId === "knight" && this.clock < this.heroGuardUntil && facingTarget && direction === Math.sign(facingTarget.x - this.playerX) ? 0.25 : 0;
     const leap = approach && this.queuedLetters.some((letter) => letter.final) ? LEAP_SPEED_BONUS : 0;
-    const speed = PLAYER_SPEED * (1 + this.momentum * 0.03 + (this.clock < this.dashUntil ? 0.4 : 0) + knightAdvance + leap);
+    const speed = PLAYER_SPEED * (1 + this.momentum * 0.03 + (this.clock < this.dashUntil ? 0.4 : 0) + knightAdvance + leap + this.stacks("swift") * 0.15);
     let next = Math.max(PLAYER_BOUNDS.min, Math.min(
       PLAYER_BOUNDS.max,
       this.playerX + direction * speed * delta / 1e3
@@ -9442,7 +9574,7 @@ var GameEngine = class {
     }
   }
   typeKey(rawKey) {
-    if (this.phase !== "playing" || this.hp <= 0) return;
+    if (this.phase !== "playing" || this.hp <= 0 || this.upgradeOffer.length) return;
     this.enforceTargetVisibility();
     if (rawKey === "Backspace") {
       this.input = this.input.slice(0, -1);
@@ -9601,10 +9733,41 @@ var GameEngine = class {
   chargeHeroSkill(target) {
     if (this.phase !== "playing") return;
     const skill = getHeroSkill(this.heroId);
+    const threshold = this.skillThreshold();
     this.heroCharge++;
-    if (this.heroCharge < skill.threshold) return;
-    this.heroCharge -= skill.threshold;
+    if (this.heroCharge < threshold) return;
+    this.heroCharge -= threshold;
     this.activateHeroSkill(skill, target);
+  }
+  skillThreshold() {
+    return Math.max(2, getHeroSkill(this.heroId).threshold - this.stacks("focus"));
+  }
+  /** Pick one of the three offered upgrades; the next offer comes at a later milestone. */
+  chooseUpgrade(index) {
+    if (this.phase !== "playing" || this.hp <= 0) return;
+    const id = this.upgradeOffer[index];
+    if (!id) return;
+    this.upgrades = { ...this.upgrades, [id]: this.stacks(id) + 1 };
+    this.upgradeOffer = [];
+    if (id === "vitality") this.hp = Math.min(this.playerMaxHp(), this.hp + 20);
+    const melee = getHeroCombat(this.heroId).class === "melee";
+    this.emit({ type: "upgrade", x: this.playerX, value: this.stacks(id) });
+    this.inform(`N\xE2ng c\u1EA5p: ${UPGRADES[id].name[melee ? "melee" : "ranged"]}!`, 2200);
+    this.offerUpgradeIfDue();
+  }
+  upgradePicks() {
+    return Object.values(this.upgrades).reduce((total, stacks) => total + (stacks ?? 0), 0);
+  }
+  offerUpgradeIfDue() {
+    if (!this.arcade || this.upgradeOffer.length || this.upgradeWords < upgradeMilestone(this.upgradePicks())) return;
+    let roll = 0;
+    const seed = [this.runSequence, this.upgradePicks(), this.upgradeWords, [...this.actorId ?? "solo"].reduce((sum, char) => sum + char.charCodeAt(0), 0)];
+    this.upgradeOffer = rollUpgradeOffer(this.upgrades, () => hashRoll(...seed, roll++));
+    if (!this.upgradeOffer.length) return;
+    this.input = "";
+    this.clearQueuedAttack();
+    this.emit({ type: "upgrade-offer", x: this.playerX });
+    this.inform("L\xCAN C\u1EA4P! Ch\u1ECDn 1 n\xE2ng c\u1EA5p b\u1EB1ng ph\xEDm 1, 2 ho\u1EB7c 3.", 4e3);
   }
   /** Preserve attack warnings when a local skill extends an existing stun/freeze interval. */
   blockEnemy(enemy, kind, duration) {
@@ -9827,7 +9990,7 @@ var GameEngine = class {
         prompt: target.challenge.prompt,
         appearanceId: targetCharacter.id,
         name: targetCharacter.name,
-        label: targetCharacter.label,
+        label: target.elite ? ELITES[target.elite].label : target.kind === "tank" && target.bossVariant ? BOSSES[target.bossVariant].label : targetCharacter.label,
         hint: this.revealed.get(target.challenge.id) ?? (target.challenge.kind === "hint" || target.challenge.kind === "translate" ? target.challenge.hint : ""),
         type: target.challenge.kind,
         length: target.challenge.word.answer.length,
@@ -9856,8 +10019,9 @@ var GameEngine = class {
         rage: boss.rage,
         appearanceId: bossCharacter.id,
         name: bossCharacter.name,
-        label: bossCharacter.label
+        label: boss.bossVariant ? BOSSES[boss.bossVariant].label : bossCharacter.label
       } : null,
+      upgrades: this.upgradeSnapshot(),
       inventory: { ...this.inventory },
       freezeRemaining: Math.max(0, this.freezeUntil - this.clock),
       boostRemaining: Math.max(0, this.boostUntil - this.clock),
@@ -9875,11 +10039,19 @@ var GameEngine = class {
         id: this.heroId,
         skillName: heroSkill.name,
         charge: this.heroCharge,
-        threshold: heroSkill.threshold,
+        threshold: this.skillThreshold(),
         activeRemaining: Math.max(0, this.heroActiveUntil - this.clock)
       },
       notice: this.clock < this.noticeUntil ? this.notice : "",
       summary: this.summary
+    };
+  }
+  upgradeSnapshot() {
+    const style = getHeroCombat(this.heroId).class === "melee" ? "melee" : "ranged";
+    return {
+      offer: this.upgradeOffer.map((id) => ({ id, name: UPGRADES[id].name[style], description: UPGRADES[id].description[style] })),
+      owned: Object.entries(this.upgrades).filter(([, stacks]) => stacks > 0).map(([id, stacks]) => ({ id, name: UPGRADES[id].name[style], stacks })),
+      nextAt: upgradeMilestone(this.upgradePicks()) - this.upgradeWords
     };
   }
   drainEvents() {
@@ -10060,7 +10232,7 @@ var GameEngine = class {
     this.resultFor(word).encounters++;
     return challenge;
   }
-  spawn(kind, side, x, allowHigherLevels = true, role = "melee", formationId) {
+  spawn(kind, side, x, allowHigherLevels = true, role = "melee", formationId, elite) {
     if (this.countSide(side) >= 3 || this.enemies.length >= MAX_ENEMIES) return false;
     let planned = this.allocateWords(kind === "tank" ? 9 : kind === "armored" ? 2 : 1, kind === "tank" ? 7 : 1, allowHigherLevels);
     if (!planned && kind === "armored") {
@@ -10070,7 +10242,8 @@ var GameEngine = class {
     if (!planned) return false;
     const word = planned.shift();
     const hp = kind === "tank" ? 9 : kind === "armored" ? 2 : 1;
-    const speed = ENEMY_SPEED[kind];
+    const bossVariant = kind === "tank" && this.arcade ? bossVariantFor(DISTRICTS.indexOf(getDistrictAt(this.playerX)), this.bossKills) : void 0;
+    const speed = elite === "sprinter" ? 58 : elite === "juggernaut" ? 9 : bossVariant === "ravager" ? 11 : ENEMY_SPEED[kind];
     const spawnX = this.flankPosition(side, 720);
     const appearances = getEnemyCharacters(kind);
     const appearanceId = appearances[this.appearanceSequence[kind] % appearances.length].id;
@@ -10083,6 +10256,8 @@ var GameEngine = class {
       appearanceId,
       role: role === "shield" && kind !== "armored" ? "melee" : role,
       formationId,
+      ...elite ? { elite } : {},
+      ...bossVariant ? { bossVariant } : {},
       hp,
       maxHp: hp,
       challenge: this.challenge(word),
@@ -10098,6 +10273,7 @@ var GameEngine = class {
     this.appearanceSequence[kind]++;
     this.reservations.set(enemy.id, planned);
     if (kind === "tank") this.emit({ type: "boss-warning", enemyId: enemy.id, x: enemy.x });
+    if (elite) this.inform(ELITES[elite].notice, 4e3);
     return true;
   }
   resultFor(word) {
@@ -10119,6 +10295,9 @@ var GameEngine = class {
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     this.score += Math.round((100 + Math.min(10, this.combo) * 10) * (1 + this.momentum * 0.1));
     if (enemy.kind === "tank") enemy.rage = Math.max(0, (enemy.rage ?? 0) - 8);
+    if (this.stacks("lifesteal") && this.hp > 0) this.hp = Math.min(this.playerMaxHp(), this.hp + 3 * this.stacks("lifesteal"));
+    this.upgradeWords++;
+    this.offerUpgradeIfDue();
   }
   spawnFormation(preferredSide) {
     const side = this.countSide(preferredSide) <= 1 ? preferredSide : preferredSide === 1 ? -1 : 1;
@@ -10238,13 +10417,15 @@ var GameEngine = class {
     const enemy = this.enemies.find((entry) => entry.id === shot.enemyId && entry.challenge.id === shot.challengeId);
     if (!enemy) return;
     let appliedStun = 0;
-    if (shot.effective && enemy.kind !== "tank") {
+    const unshaken = enemy.elite === "juggernaut" && !shot.final;
+    if (shot.effective && enemy.kind !== "tank" && !unshaken) {
       const previousBlock = Math.max(this.clock, enemy.stunUntil, this.freezeUntil, enemy.freezeUntil ?? 0);
       enemy.stunUntil = Math.max(enemy.stunUntil, this.clock + STUN_MS[enemy.kind]);
       enemy.immuneUntil = 0;
       appliedStun = STUN_MS[enemy.kind];
       this.holdAttack(enemy, Math.max(previousBlock, enemy.stunUntil) - previousBlock);
     }
+    if (shot.effective) this.applyHitUpgrades(enemy);
     if (shot.effective) this.emit({
       type: "hit",
       shotId: shot.shotId,
@@ -10258,12 +10439,16 @@ var GameEngine = class {
       impactAt: this.clock
     });
     if (!shot.final) return;
-    const damage = this.clock < this.boostUntil ? 2 : 1;
+    const clean = !enemy.challenge.mistakes && !enemy.challenge.assisted && this.stacks("clean-crit") > 0;
+    const damage = (this.clock < this.boostUntil ? 2 : 1) + (clean ? 1 : 0);
+    if (clean && enemy.hp > 1) this.inform("CH\xCD M\u1EA0NG! T\u1EEB s\u1EA1ch ph\xE1 gi\xE1p ngay.", 1400);
+    this.applyFinishUpgrades(enemy);
     enemy.hp = enemy.kind === "tank" && enemy.hp > 1 ? Math.max(1, enemy.hp - damage) : Math.max(0, enemy.hp - damage);
     if (!enemy.hp) {
       this.kill(enemy);
       return;
     }
+    if (enemy.elite === "juggernaut") this.pushEnemies([enemy], 120);
     const previousPhase = enemy.bossPhase;
     if (enemy.kind === "tank") enemy.bossPhase = enemy.hp > 6 ? 1 : enemy.hp > 3 ? 2 : 3;
     const final = enemy.kind === "tank" && enemy.hp === 1;
@@ -10289,15 +10474,31 @@ var GameEngine = class {
     this.emit({ type: "armor-break", enemyId: enemy.id, x: enemy.x });
     if (previousPhase !== enemy.bossPhase) {
       this.emit({ type: "boss-phase", enemyId: enemy.id, x: enemy.x });
-      this.inform(`Tank chuy\u1EC3n phase ${enemy.bossPhase}! Quan s\xE1t \u0111\xF2n \u0111\u1EADp \u0111\u1EA5t.`, 3500);
+      this.inform(`${(enemy.bossVariant ?? "tank") === "tank" ? "Tank" : "Boss"} chuy\u1EC3n phase ${enemy.bossPhase}! Quan s\xE1t \u0111\xF2n \u0111\u1EADp \u0111\u1EA5t.`, 3500);
     }
     if (final) {
       this.finalUntil.set(enemy.id, this.clock + 16e3);
       this.inform("FINAL STRIKE \xB7 Ho\xE0n th\xE0nh t\u1EEB m\u1EDBi trong 16 gi\xE2y!", 7e3);
     }
   }
+  applyHitUpgrades(enemy) {
+    if (this.stacks("frost") && enemy.kind !== "tank") {
+      enemy.slowUntil = Math.max(enemy.slowUntil ?? 0, this.clock + 1500);
+      enemy.slowFactor = Math.min(enemy.slowFactor ?? 1, 0.65);
+    }
+    const pierce = this.stacks("pierce");
+    if (!pierce) return;
+    const nearby = this.enemies.filter((other) => other.id !== enemy.id && other.kind !== "tank" && other.state === "alive" && other.elite !== "juggernaut" && Math.abs(other.x - enemy.x) <= 220).sort((a, b) => Math.abs(a.x - enemy.x) - Math.abs(b.x - enemy.x)).slice(0, pierce);
+    for (const other of nearby) this.blockEnemy(other, "stun", 280);
+  }
+  applyFinishUpgrades(enemy) {
+    const shock = this.stacks("shockwave");
+    if (!shock) return;
+    this.pushEnemies(this.enemies.filter((other) => other.id !== enemy.id && other.kind !== "tank" && Math.abs(other.x - enemy.x) <= 200), 70 * shock);
+  }
   updateBoss(enemy, delta) {
-    enemy.rage = Math.min(100, enemy.rage + delta * 18e-4);
+    const variant = enemy.bossVariant ?? "tank";
+    enemy.rage = Math.min(100, enemy.rage + delta * (variant === "furnace" ? 27e-4 : 18e-4));
     if (enemy.state === "alive" && this.finalUntil.has(enemy.id) && this.clock >= this.finalUntil.get(enemy.id)) {
       this.hurt(18, enemy);
       this.finalUntil.set(enemy.id, this.clock + 16e3);
@@ -10307,11 +10508,12 @@ var GameEngine = class {
     if (enemy.rage >= 100 && !enemy.attackUntil) enemy.nextAttackAt = Math.min(enemy.nextAttackAt, this.clock);
     if (this.clock < enemy.nextAttackAt) return;
     if (!enemy.attackUntil) {
-      enemy.attackKind = enemy.bossPhase >= 2 && (enemy.attackSequence ?? 0) % 2 === 1 ? "charge" : "slam";
+      const sequence = enemy.attackSequence ?? 0;
+      enemy.attackKind = variant === "ravager" ? enemy.bossPhase >= 2 && sequence % 3 === 2 ? "slam" : "charge" : variant === "brood" ? sequence % 2 === 0 ? "summon" : enemy.bossPhase >= 2 ? "charge" : "slam" : variant === "furnace" ? sequence % 2 === 0 ? "ranged" : "slam" : enemy.bossPhase >= 2 && sequence % 2 === 1 ? "charge" : "slam";
       enemy.attackSequence = (enemy.attackSequence ?? 0) + 1;
       enemy.attackStartX = enemy.x;
       enemy.attackTargetPlayerId = this.actorId ?? void 0;
-      enemy.attackTargetX = enemy.attackKind === "charge" ? this.playerX : enemy.x;
+      enemy.attackTargetX = enemy.attackKind === "charge" || enemy.attackKind === "ranged" ? this.playerX : enemy.x;
       enemy.attackUntil = this.clock + (enemy.bossPhase === 3 ? 1100 : 1500);
       this.emit({
         type: "attack",
@@ -10321,11 +10523,37 @@ var GameEngine = class {
         attackKind: enemy.attackKind,
         targetX: enemy.attackTargetX,
         duration: enemy.attackUntil - this.clock,
-        radius: enemy.attackKind === "charge" ? CHARGE_RADIUS : BOSS_SLAM_RANGE,
+        radius: enemy.attackKind === "charge" ? CHARGE_RADIUS : enemy.attackKind === "ranged" ? FURNACE_RADIUS : BOSS_SLAM_RANGE,
         ...enemy.attackKind === "charge" ? { laneFrom: enemy.x, laneTo: enemy.attackTargetX } : {},
         bossPhase: enemy.bossPhase
       });
-      this.inform(enemy.attackKind === "charge" ? "Tank kh\xF3a \u0111\u01B0\u1EDDng lao \u2014 ch\u1EA1y kh\u1ECFi v\u1EA1ch b\xE1o!" : "Tank gi\u01A1 tay \u2014 s\u1EAFp \u0111\u1EADp \u0111\u1EA5t!", 1500);
+      this.inform(enemy.attackKind === "charge" ? variant === "tank" ? "Tank kh\xF3a \u0111\u01B0\u1EDDng lao \u2014 ch\u1EA1y kh\u1ECFi v\u1EA1ch b\xE1o!" : "Boss kh\xF3a \u0111\u01B0\u1EDDng lao \u2014 ch\u1EA1y kh\u1ECFi v\u1EA1ch b\xE1o!" : enemy.attackKind === "summon" ? "M\u1EB9 B\u1EA7y g\xE0o g\u1ECDi \u0111\xE0n \u2014 s\u1EAFp c\xF3 th\xEAm zombie!" : enemy.attackKind === "ranged" ? "L\xF2 Thi\xEAu nh\u1EAFm l\u1EEDa v\xE0o ch\u1ED7 b\u1EA1n \u2014 di chuy\u1EC3n ngay!" : variant === "tank" ? "Tank gi\u01A1 tay \u2014 s\u1EAFp \u0111\u1EADp \u0111\u1EA5t!" : "Boss gi\u01A1 tay \u2014 s\u1EAFp \u0111\u1EADp \u0111\u1EA5t!", 1500);
+    } else if (this.clock >= enemy.attackUntil && (enemy.attackKind === "summon" || enemy.attackKind === "ranged")) {
+      let damage = 0;
+      const targetX = enemy.attackTargetX ?? this.playerX;
+      if (enemy.attackKind === "summon" && enemy.state === "alive") {
+        for (const offset of [-90, 90]) {
+          if (this.enemies.filter((other) => other.kind !== "tank").length >= 3) break;
+          this.spawn("normal", enemy.x + offset >= this.playerX ? 1 : -1, enemy.x + offset);
+        }
+      } else if (enemy.state === "alive") {
+        damage = this.hurtArea(enemy.bossPhase === 3 ? 16 : 13, enemy, (x) => Math.abs(x - targetX) <= FURNACE_RADIUS);
+      }
+      this.emit({
+        type: "attack-impact",
+        enemyId: enemy.id,
+        enemyKind: enemy.kind,
+        attackKind: enemy.attackKind,
+        x: enemy.attackStartX ?? enemy.x,
+        targetX,
+        hit: damage > 0,
+        damage,
+        radius: enemy.attackKind === "ranged" ? FURNACE_RADIUS : 0,
+        bossPhase: enemy.bossPhase
+      });
+      enemy.attackUntil = 0;
+      enemy.rage = Math.max(0, enemy.rage - 30);
+      enemy.nextAttackAt = this.clock + (enemy.bossPhase === 3 ? 6e3 : 8e3);
     } else if (this.clock >= enemy.attackUntil) {
       const from = enemy.attackStartX ?? enemy.x;
       const targetX = enemy.attackTargetX ?? (enemy.attackKind === "charge" ? this.playerX : enemy.x);
@@ -10363,7 +10591,7 @@ var GameEngine = class {
       });
       enemy.attackUntil = 0;
       enemy.rage = Math.max(0, enemy.rage - 30);
-      enemy.nextAttackAt = this.clock + (enemy.bossPhase === 3 ? 7e3 : 1e4);
+      enemy.nextAttackAt = this.clock + (variant === "ravager" ? enemy.bossPhase === 3 ? 5e3 : 7e3 : enemy.bossPhase === 3 ? 7e3 : 1e4);
     }
   }
   kill(enemy) {
@@ -10383,10 +10611,15 @@ var GameEngine = class {
       if (this.hp > 0) this.hp = Math.min(this.playerMaxHp(), this.hp + 20);
       this.nextBoss = this.clock + 18e4;
       this.emit({ type: "boss-defeat", enemyId: enemy.id, x: enemy.x });
-      this.inform("Tank \u0111\xE3 b\u1ECB h\u1EA1! +20 HP \xB7 +1000 \u0111i\u1EC3m. Sinh t\u1ED3n ti\u1EBFp t\u1EE5c!", 6e3);
+      this.inform(BOSSES[enemy.bossVariant ?? "tank"].defeat, 6e3);
     }
     const available = ["health", "freeze", "damage", "shield"].filter((item) => this.inventory[item] < 5);
-    if (available.length && this.rand() < lootChanceFor(enemy.challenge.word)) {
+    if (enemy.elite === "splitter") {
+      const before = this.enemies.length;
+      for (const offset of [-55, 55]) this.spawn("runner", enemy.x + offset >= this.playerX ? 1 : -1, enemy.x + offset);
+      if (this.enemies.length > before) this.inform("Ph\xE2n b\xE0o t\xE1ch \u0111\xF4i! Hai zombie ch\u1EA1y nhanh lao t\u1EDBi.", 2200);
+    }
+    if (available.length && this.rand() < lootChanceFor(enemy.challenge.word) + this.stacks("scavenger") * 0.12) {
       const item = available[Math.floor(this.rand() * available.length)];
       this.inventory[item]++;
       this.emit({ type: "pickup", item, enemyId: enemy.id, x: enemy.x });
@@ -11173,7 +11406,7 @@ var RoomHub = class {
         room.seenDuring.add(word.answer);
         room.pendingSeen.push(word.answer);
         if (!room.customDeck) for (const member of room.members) member.seen.add(word.answer);
-      }, bank, { damageMode: room.customDeck?.damageMode ?? "health" });
+      }, bank, { damageMode: room.customDeck?.damageMode ?? "health", arcade: true });
       room.engine.configureParty(room.members.map((member) => ({ id: member.id, name: member.name, heroId: member.heroId })));
       room.run = room.customDeck ? {
         id: (0, import_node_crypto2.randomUUID)(),
@@ -11217,6 +11450,7 @@ var RoomHub = class {
     else if (command.kind === "cycle" && [-1, 1].includes(command.direction)) action = () => room.engine.cycleTarget(command.direction);
     else if (command.kind === "item" && ITEMS.has(command.item)) action = () => room.engine.useItem(command.item);
     else if (command.kind === "interact") action = () => room.engine.interactWorld();
+    else if (command.kind === "upgrade" && [0, 1, 2].includes(command.index)) action = () => room.engine.chooseUpgrade(command.index);
     else fail("Thao t\xE1c kh\xF4ng h\u1EE3p l\u1EC7.");
     session.lastSeq = message.seq;
     room.engine.commandAs(session.id, action);

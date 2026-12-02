@@ -186,7 +186,7 @@ export class RoomHub {
       room.engine = new this.Engine(Math.random, { highScore: 0, runs: 0, totalWords: 0, words: {}, seenWords: seen }, word => {
         room.seenDuring.add(word.answer); room.pendingSeen.push(word.answer);
         if (!room.customDeck) for (const member of room.members) member.seen.add(word.answer);
-      }, bank, { damageMode: room.customDeck?.damageMode ?? 'health' });
+      }, bank, { damageMode: room.customDeck?.damageMode ?? 'health', arcade: true });
       room.engine.configureParty(room.members.map(member => ({ id: member.id, name: member.name, heroId: member.heroId })));
       room.run = room.customDeck ? { id: randomUUID(), players: room.members.map(member => member.name), mode: message.mode,
         engine: room.engine, status: null, completed: false } : null;
@@ -218,6 +218,7 @@ export class RoomHub {
     else if (command.kind === 'cycle' && [-1, 1].includes(command.direction)) action = () => room.engine.cycleTarget(command.direction);
     else if (command.kind === 'item' && ITEMS.has(command.item)) action = () => room.engine.useItem(command.item);
     else if (command.kind === 'interact') action = () => room.engine.interactWorld();
+    else if (command.kind === 'upgrade' && [0, 1, 2].includes(command.index)) action = () => room.engine.chooseUpgrade(command.index);
     else fail('Thao tác không hợp lệ.');
     session.lastSeq = message.seq;
     room.engine.commandAs(session.id, action);

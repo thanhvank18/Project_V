@@ -1,4 +1,5 @@
 import type { ItemKind, PartyMember } from './types';
+import type { UpgradeId } from './upgrades';
 import { getHeroCombat } from './heroCombat';
 
 export interface QueuedLetter { index: number; glyph: string; final: boolean }
@@ -13,6 +14,7 @@ export interface ActorState {
   healingProgress: Map<number, number>;
   queuedLetters: QueuedLetter[]; queuedChallengeId: number | null; approachTargetId: number | null;
   nextMeleeShotAt: number; combatPaused: boolean;
+  upgrades: Partial<Record<UpgradeId, number>>; upgradeOffer: UpgradeId[]; upgradeWords: number;
 }
 export interface PartyActor { member: PartyMember; connected: boolean; state: ActorState }
 
@@ -22,5 +24,6 @@ export function createActorState(heroId: string, x: number): ActorState {
     lastPlayerHurt: -Infinity, lastMovedAt: 0, dashUntil: 0, wardX: x,
     inventory: { health: 1, freeze: 1, damage: 1, shield: 1 },
     momentum: 0, momentumStreak: 0, momentumUntil: 0, healingProgress: new Map(),
-    queuedLetters: [], queuedChallengeId: null, approachTargetId: null, nextMeleeShotAt: 0, combatPaused: false };
+    queuedLetters: [], queuedChallengeId: null, approachTargetId: null, nextMeleeShotAt: 0, combatPaused: false,
+    upgrades: {}, upgradeOffer: [], upgradeWords: 0 };
 }

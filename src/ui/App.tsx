@@ -1,4 +1,5 @@
 import { useLanguage, LanguagePicker } from './LanguageContext';
+import { OwnedUpgrades, UpgradePicker } from './UpgradePicker';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { BookOpen, Crosshair, Heart, Keyboard, Maximize2, Minimize2, Music2, Pause, Play, RotateCcw, Shield, SkipForward, Skull, Sparkles, Star, Trophy, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import { RoomClient } from '../game/RoomClient';
@@ -174,6 +175,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
   const showPanel = (value: 'help' | 'collection' | 'audio' | 'leaderboard') => { engine.pause(); setSnapshot(engine.snapshot()); setPanel(value); };
   const consume = (key: ItemKind) => { engine.useItem(key); setSnapshot(engine.snapshot()); focusInput(); };
   const interact = () => { engine.interactWorld?.(); setSnapshot(engine.snapshot()); focusInput(); };
+  const chooseUpgrade = (index: number) => { engine.chooseUpgrade(index); setSnapshot(engine.snapshot()); focusInput(); };
   const toggleFavorite = useCallback((word: string) => {
     const next = new Set(favorites);
     if (next.has(word)) next.delete(word); else next.add(word);
@@ -197,6 +199,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
     if (event.key === 'Escape') { event.preventDefault(); engine.pause(); setSnapshot(engine.snapshot()); return; }
     if (event.key === 'Enter') { event.preventDefault(); interact(); return; }
     if (event.key === 'Tab') { event.preventDefault(); engine.cycleTarget(event.shiftKey ? -1 : 1); setSnapshot(engine.snapshot()); return; }
+    if (current.upgrades?.offer.length && /^[1-3]$/.test(event.key)) { event.preventDefault(); chooseUpgrade(Number(event.key) - 1); return; }
     if (/^[1-4]$/.test(event.key)) { event.preventDefault(); consume(items[Number(event.key) - 1].key); return; }
     if (/^[a-z]$/i.test(event.key) || event.key === 'Backspace') { event.preventDefault(); engine.typeKey(event.key); setSnapshot(engine.snapshot()); }
   };
@@ -300,6 +303,8 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
           {snapshot.world?.nearby?.kind === 'gate' && !spectating && <button className="world-interaction" disabled={snapshot.phase !== 'playing' || Boolean(snapshot.input)} onClick={interact}><kbd>Enter</kbd><span>{t(snapshot.world.nearby.label)}</span><small>{snapshot.input ? t("Xóa hết chữ để tương tác") : snapshot.world.nearby.state === 'closed' ? t("Mở cổng") : t("Đóng cổng")}</small></button>}
           {snapshot.world?.nearby?.kind === 'healing-zone' && snapshot.world.healingProgress > 0 && <div className="world-healing" role="progressbar" aria-label={t("Giữ vị trí để hồi phục")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(snapshot.world.healingProgress * 100)}><Heart size={14} /><span>{t("Giữ vị trí để hồi phục")}</span><i style={{ width: `${snapshot.world.healingProgress * 100}%` }} /></div>}
           {snapshot.boss && <div className="boss-hud"><div><Skull size={16} /><strong>{(snapshot.boss.label && t(snapshot.boss.label)) || t("BOSS BẢO HỘ")}</strong><span>PHASE {snapshot.boss.phase}</span><span>{snapshot.boss.hp}/{snapshot.boss.maxHp}</span></div><div className="boss-hp-track"><span style={{ width: `${snapshot.boss.hp / snapshot.boss.maxHp * 100}%` }} /></div><div className="rage-line"><span>{t("CUỒNG NỘ")}</span><div><i style={{ width: `${snapshot.boss.rage}%` }} /></div></div></div>}
+          {!spectating && snapshot.phase === 'playing' && <UpgradePicker upgrades={snapshot.upgrades} solo={(snapshot.party?.players.length ?? 1) <= 1} onChoose={chooseUpgrade} />}
+          <OwnedUpgrades upgrades={snapshot.upgrades} />
           <div className="combat-notice" role="status" aria-live="polite">{spectating ? t("Bạn đã gục. Đang theo dõi đồng đội chiến đấu.") : snapshot.notice}</div>
           {!spectating && <p className="movement-help"><kbd>←</kbd><kbd>→</kbd><span>{t("Di chuyển")}</span></p>}
           <div className="typing-dock">
