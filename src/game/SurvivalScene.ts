@@ -71,6 +71,8 @@ interface Letter {
   x1: number;
   y1: number;
   effective: boolean;
+  /** The melee closing cut on a word's last letter. */
+  finisher?: boolean;
 }
 interface Effect { sprite: Phaser.GameObjects.Sprite; key: string; start: number; duration: number }
 interface FloatText { text: Phaser.GameObjects.Text; start: number; x: number; y: number; duration: number }
@@ -103,6 +105,8 @@ export class SurvivalScene extends Phaser.Scene {
   private shields!: Phaser.GameObjects.Graphics;
   private hazards!: Phaser.GameObjects.Graphics;
   private shakeStart = -1000;
+  /** Where the current finisher leap began, so the hop can follow a full arc to the target. */
+  private leapFrom: number | null = null;
   private slamShakeStart = -1000;
   private slamShakeStrength = 0;
   private heroHurtStart = -1000;
@@ -358,7 +362,7 @@ export class SurvivalScene extends Phaser.Scene {
     const hurt = snapshot.phase !== 'menu' && hurtAge >= 0 && hurtAge < 280 ? Math.sin(Math.PI * Math.min(1, hurtAge / 280)) : 0;
     const recoil = this.options.reducedMotion ? 0 : hurt;
     this.hero.x = this.engine.playerX - this.heroShotFacing * kick * 3 + this.heroHurtDirection * recoil * 9;
-    this.hero.y = GROUND - recoil * 3;
+    this.hero.y = GROUND - recoil * 3 - this.leapLift(snapshot);
     const scale = this.heroCharacter.displayScale;
     this.hero.setAngle(this.heroHurtDirection * recoil * 6).setScale(scale * (1 + recoil * 0.035), scale * (1 - recoil * 0.035));
     this.heroShadow.x = this.engine.playerX;
@@ -686,7 +690,7 @@ export class SurvivalScene extends Phaser.Scene {
       const firedAt = event.firedAt ?? this.engine.clock;
       const targetCharacter = view?.character ?? getEnemyCharacter(enemy?.appearanceId, enemy?.kind ?? 'normal');
       const contact = event.worldObjectId !== undefined ? { x, y: GROUND - 26 } : characterHitPoint(x, GROUND, targetCharacter, -sign);
-      this.letters.push({ heroId: firingCharacter.id, playerId: event.playerId, targetCharacter, object: glyph, ghosts, shotId: event.shotId, enemyId: event.enemyId ?? -1, worldObjectId: event.worldObjectId, momentum, start: firedAt, impactAt: event.impactAt ?? firedAt + (event.duration ?? 220), x0: glyph.x, y0: glyph.y, x1: contact.x, y1: contact.y, effective: event.effective !== false });
+      this.letters.push({ heroId: firingCharacter.id, playerId: event.playerId, targetCharacter, object: glyph, ghosts, shotId: event.shotId, enemyId: event.enemyId ?? -1, worldObjectId: event.worldObjectId, momentum, start: firedAt, impactAt: event.impactAt ?? firedAt + (event.duration ?? 220), x0: glyph.x, y0: glyph.y, x1: contact.x, y1: contact.y, effective: event.effective !== false, finisher: event.finisher === true });
       this.addEffect('effects-letter-impact', glyph.x, glyph.y, 0.25, sign < 0);
     } else if (event.type === 'jam') {
       if (ownEvent) { this.heroAction = this.action(this.heroCharacter.actions.idle, 300, 0, true); this.float(this.text('CẠCH!', 'JAMMED!'), this.engine.playerX + (this.hero.flipX ? -80 : 80), GROUND - 95, '#ff9b88', 500); }
@@ -701,6 +705,11 @@ export class SurvivalScene extends Phaser.Scene {
         this.letters = this.letters.filter(letter => letter !== shot);
       }
       const distance = shot ? Math.hypot(contact.x - shot.x0, contact.y - shot.y0) : 0;
+      if (shot) {
+        const direction = contact.x >= shot.x0 ? 1 : -1;
+        this.heroAttackEffects.emitStrike({ heroId: shot.heroId, x: contact.x, y: contact.y, at: this.visualClock, direction, kind: shot.finisher ? 'finisher' : 'impact' });
+        if (shot.finisher && (!event.playerId || event.playerId === snapshot.party?.selfId) && !this.options.reducedMotion) this.shakeStart = this.visualClock;
+      }
       this.impacts.push({ x: contact.x, y: contact.y, start: this.visualClock, seed: event.shotId ?? 0, power: glyphScaleForDistance(distance, shot?.momentum ?? 0) });
       if (this.impacts.length > 32) this.impacts.shift();
       if (view) view.flashUntil = this.visualClock + 60;
@@ -786,6 +795,19 @@ export class SurvivalScene extends Phaser.Scene {
     } else if (event.type === 'pickup') {
       if (event.item) this.addPickup(event.item, x);
     }
+  }
+
+  /** Height of the melee finisher leap: a single arc from take-off to striking reach. */
+  private leapLift(snapshot: Snapshot): number {
+    if (!snapshot.combat?.leaping || this.options.reducedMotion) { this.leapFrom = null; return 0; }
+    this.leapFrom ??= this.engine.playerX;
+    const target = this.engine.enemies.find(enemy => enemy.id === snapshot.target?.id);
+    if (!target) return 0;
+    const reach = snapshot.combat.range + (target.kind === 'tank' ? 100 : 0);
+    const travelled = Math.abs(this.engine.playerX - this.leapFrom);
+    const remaining = Math.max(0, Math.abs(target.x - this.engine.playerX) - reach);
+    const p = travelled + remaining > 0 ? travelled / (travelled + remaining) : 1;
+    return Math.sin(Math.PI * p) * Math.min(90, 30 + (travelled + remaining) * .12);
   }
 
   private renderLetters(): void {

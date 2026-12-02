@@ -28,7 +28,8 @@ export const HealthMeter = memo(function HealthMeter({ hp, maxHp }: { hp: number
 export function CombatStatus({ combat, hasTarget, active }: { combat: Snapshot['combat']; hasTarget: boolean; active: boolean }) {
   const { t } = useLanguage();
   if (!active || !hasTarget || combat?.class !== 'melee' || (combat.inRange && combat.queued === 0)) return null;
-  const action = combat.approaching ? t('Đang áp sát') : !combat.inRange ? t(combat.queued > 0 ? 'Gõ tiếp để áp sát' : 'Gõ để áp sát') : '';
-  const queue = combat.queued > 0 ? t('{0} chữ chờ', [combat.queued]) : '';
-  return <p id="combat-status" className="combat-status" role="status" aria-live="polite">{[action, queue].filter(Boolean).join(' · ')}</p>;
+  // Letters fly as sword waves from any distance; only the last letter waits for the leap.
+  const action = combat.approaching ? t('Nhảy vào kết liễu') : combat.queued > 0 ? t('Gõ tiếp để nhảy vào kết liễu')
+    : !combat.inRange ? t('Gõ để tung kiếm khí') : '';
+  return <p id="combat-status" className="combat-status" role="status" aria-live="polite">{action}</p>;
 }

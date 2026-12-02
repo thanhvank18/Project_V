@@ -37,23 +37,23 @@ describe('melee range, buffered letters and automatic approach', () => {
     expect(attackReach('knight', 'tank')).toBeGreaterThan(180);
   });
 
-  it('buffers a whole word remotely without score, skill charge or shots, then releases distinct letters at melee range', () => {
-    const { engine, target } = prepare(); type(engine, 'planet');
-    expect(engine.snapshot()).toMatchObject({ words: 0, score: 0, input: 'planet', hero: { charge: 0 }, combat: { queued: 6, approaching: true, inRange: false } });
-    expect(target.challenge.credited.size).toBe(0); expect(shots(engine)).toHaveLength(0);
-    engine.step(1490); expect(shots(engine)).toHaveLength(0);
-    engine.step(10);
-    const first = shots(engine); expect(first).toHaveLength(1);
-    expect(Math.abs(first[0].x! - first[0].sourceX!)).toBeLessThanOrEqual(120.001);
-    expect(engine.snapshot().words).toBe(0);
-    engine.step(MELEE_LETTER_INTERVAL * 5);
-    const rest = shots(engine);
-    expect(rest.map(event => event.glyph).join('')).toBe('lanet');
-    const all = [...first, ...rest];
-    expect(new Set(all.map(event => event.shotId)).size).toBe(6);
-    for (let i = 1; i < all.length; i++) expect(all[i].firedAt! - all[i - 1].firedAt!).toBe(MELEE_LETTER_INTERVAL);
-    expect(engine.snapshot()).toMatchObject({ words: 1, kills: 0, input: '', combat: { queued: 0 } });
-    engine.step(250); expect(engine.snapshot().kills).toBe(1);
+  it('throws a sword wave for every letter but the last, then leaps in for the finisher', () => {
+    const { engine } = prepare(); type(engine, 'plane');
+    const waves = shots(engine);
+    expect(waves.map(event => event.glyph).join('')).toBe('plane');
+    for (const wave of waves) { expect(Math.abs(wave.x! - wave.sourceX!)).toBeGreaterThan(120); expect(wave.finisher).toBeUndefined(); }
+    expect(engine.snapshot()).toMatchObject({ words: 0, input: 'plane', combat: { queued: 0, approaching: false } });
+    expect(engine.playerX).toBe(PLAYER_X);
+    engine.typeKey('t');
+    expect(engine.snapshot()).toMatchObject({ words: 0, input: 'planet', combat: { queued: 1, approaching: true, leaping: true } });
+    expect(shots(engine)).toHaveLength(0);
+    // 240px to close at four times walking speed: well under half a second.
+    engine.step(400);
+    const finisher = shots(engine);
+    expect(finisher).toMatchObject([{ glyph: 't', finisher: true }]);
+    expect(Math.abs(finisher[0].x! - finisher[0].sourceX!)).toBeLessThanOrEqual(120.001);
+    expect(engine.snapshot()).toMatchObject({ words: 1, input: '', combat: { queued: 0, approaching: false, leaping: false } });
+    engine.step(300); expect(engine.snapshot().kills).toBe(1);
   });
 
   it('retains ranged immediate firing from a distance', () => {
@@ -63,63 +63,58 @@ describe('melee range, buffered letters and automatic approach', () => {
     expect(engine.playerX).toBe(PLAYER_X);
   });
 
-  it.each(['armored-axeman', 'knight', 'knight-templar', 'lancer', 'swordsman'])('%s charges its skill from actual in-range launches', hero => {
+  it.each(['armored-axeman', 'knight', 'knight-templar', 'lancer', 'swordsman'])('%s charges its skill from sword waves thrown at range', hero => {
     const { engine, target } = prepare(hero);
     target.challenge.word = { ...bank[0], answer: 'abcdefghijklmnopqrstuvwx' };
     const threshold = getHeroSkill(hero).threshold;
     type(engine, target.challenge.word.answer.slice(0, threshold));
-    expect(engine.snapshot().hero.charge).toBe(0);
-    target.x = engine.playerX + 100;
-    engine.step(10 + (threshold - 1) * MELEE_LETTER_INTERVAL);
     const events = engine.drainEvents();
     expect(events.filter(event => event.type === 'shot')).toHaveLength(threshold);
     expect(events.filter(event => event.type === 'hero-skill')).toMatchObject([{ heroId: hero, skillPhase: 'activate' }]);
     expect(engine.snapshot()).toMatchObject({ words: 0, hero: { charge: 0 }, combat: { queued: 0 } });
   });
 
-  it('manual movement cancels approach immediately, preserves input, wins over typing, and full-buffer typing can resume', () => {
-    const { engine } = prepare(); type(engine, 'plan'); engine.step(100);
+  it('manual movement cancels the leap, preserves input, wins over typing, and typing again resumes it', () => {
+    const { engine } = prepare(); type(engine, 'planet'); shots(engine); engine.step(50);
     const x = engine.playerX;
-    engine.setMovement(-1); type(engine, 'et'); engine.step(100);
+    expect(x).toBeGreaterThan(PLAYER_X);
+    engine.setMovement(-1); engine.step(100);
     expect(engine.playerX).toBeCloseTo(x - 16);
-    expect(engine.snapshot()).toMatchObject({ input: 'planet', combat: { approaching: false, queued: 6 } });
+    expect(engine.snapshot()).toMatchObject({ input: 'planet', combat: { approaching: false, queued: 1 } });
     engine.setMovement(0); engine.step(100);
     expect(engine.playerX).toBeCloseTo(x - 16); expect(shots(engine)).toHaveLength(0);
     engine.typeKey('x');
-    expect(engine.snapshot()).toMatchObject({ input: 'planet', jamRemaining: 0, combat: { approaching: true, queued: 6 } });
-    engine.step(100); expect(engine.playerX).toBeCloseTo(x);
+    expect(engine.snapshot()).toMatchObject({ input: 'planet', jamRemaining: 0, combat: { approaching: true, queued: 1 } });
+    engine.step(100); expect(engine.playerX).toBeGreaterThan(x);
   });
 
-  it('allows manual re-entry into range to release saved attacks without rearming approach', () => {
-    const { engine } = prepare(); type(engine, 'pla'); engine.setMovement(1);
-    engine.step(1500);
-    expect(shots(engine)).toHaveLength(1);
-    expect(engine.snapshot().combat).toMatchObject({ approaching: false, queued: 2 });
+  it('walking into reach by hand releases the saved finisher', () => {
+    const { engine } = prepare(); type(engine, 'planet'); shots(engine); engine.setMovement(1);
+    engine.step(1600);
+    expect(shots(engine)).toMatchObject([{ finisher: true }]);
+    expect(engine.snapshot().combat).toMatchObject({ approaching: false, queued: 0 });
   });
 
-  it('Backspace cancels unsent positions and retyping launched letters cannot farm shots or skill charge', () => {
-    const { engine, target } = prepare(); type(engine, 'pla'); engine.typeKey('Backspace');
-    expect(engine.snapshot().combat?.queued).toBe(2);
-    engine.playerX = 880; engine.step(10);
-    expect(shots(engine).map(event => event.glyph)).toEqual(['p']);
-    engine.typeKey('Backspace'); engine.typeKey('Backspace');
-    expect(engine.snapshot().combat?.queued).toBe(0);
-    type(engine, 'pla'); engine.step(140);
-    expect(shots(engine).map(event => event.glyph)).toEqual(['l', 'a']);
-    expect(engine.snapshot().hero.charge).toBe(3);
-    expect(target.challenge.credited.size).toBe(3);
+  it('Backspace cancels the unsent finisher and retyped letters cannot farm skill charge', () => {
+    const { engine, target } = prepare(); type(engine, 'planet');
+    const charge = engine.snapshot().hero.charge;
+    engine.typeKey('Backspace');
+    expect(engine.snapshot()).toMatchObject({ input: 'plane', combat: { queued: 0, approaching: false } });
+    engine.typeKey('Backspace'); engine.typeKey('Backspace'); type(engine, 'ne');
+    expect(engine.snapshot().hero.charge).toBe(charge);
+    expect(target.challenge.credited.size).toBe(5);
     expect(engine.snapshot().words).toBe(0);
   });
 
-  it('keeps wrong-key jam and does not release a queued letter until jam expires', () => {
-    const { engine } = prepare(); type(engine, 'p'); engine.typeKey('z'); engine.playerX = 880;
-    engine.step(299); expect(shots(engine)).toHaveLength(0);
-    expect(engine.snapshot()).toMatchObject({ input: 'p', jamRemaining: 1 });
-    engine.step(1); expect(shots(engine)).toHaveLength(1);
+  it('keeps wrong-key jam and blocks the finisher until jam expires', () => {
+    const { engine } = prepare(); type(engine, 'plane'); engine.typeKey('z'); engine.playerX = 880; shots(engine);
+    engine.step(299); engine.typeKey('t');
+    expect(engine.snapshot()).toMatchObject({ input: 'plane', jamRemaining: 1 });
+    engine.step(1); engine.typeKey('t'); expect(shots(engine)).toMatchObject([{ finisher: true }]);
   });
 
-  it.each(['shield', 'missing', 'challenge'] as const)('invalidates a buffered target safely: %s', reason => {
-    const { engine, target } = prepare(); type(engine, 'planet');
+  it.each(['shield', 'missing', 'challenge'] as const)('invalidates a saved finisher safely: %s', reason => {
+    const { engine, target } = prepare(); type(engine, 'planet'); shots(engine);
     if (reason === 'shield') engine.enemies.push({ ...target, id: 900, x: 820, kind: 'tank', hp: 9, maxHp: 9, challenge: { ...target.challenge, id: 900 } });
     if (reason === 'missing') engine.enemies = [];
     if (reason === 'challenge') target.challenge = { ...target.challenge, id: 900, credited: new Set() };
@@ -128,8 +123,8 @@ describe('melee range, buffered letters and automatic approach', () => {
     expect(engine.playerX).toBe(PLAYER_X); expect(shots(engine)).toHaveLength(0);
   });
 
-  it('pause suspends queued combat until a new typing action, and menu/restart clears it', () => {
-    const { engine } = prepare(); type(engine, 'planet'); engine.pause(); engine.step(2000);
+  it('pause suspends the leap until a new typing action, and menu/restart clears it', () => {
+    const { engine } = prepare(); type(engine, 'planet'); shots(engine); engine.pause(); engine.step(2000);
     engine.resume(); engine.step(3000);
     expect(engine.playerX).toBe(PLAYER_X); expect(shots(engine)).toHaveLength(0);
     engine.typeKey('x'); engine.step(100); expect(engine.playerX).toBeGreaterThan(PLAYER_X);
@@ -137,20 +132,21 @@ describe('melee range, buffered letters and automatic approach', () => {
     engine.start(); expect(engine.snapshot()).toMatchObject({ hp: 150, input: '', combat: { queued: 0, approaching: false } });
   });
 
-  it('melee attacks barrels only after reaching them', () => {
+  it('melee breaks barrels with sword waves but finishes them only after reaching them', () => {
     const { engine } = prepare(); engine.enemies = []; control(engine).words = 6;
     engine.playerX = 800; engine.step(10);
     const barrel = engine.worldObjects.find(object => object.kind === 'barrel' && object.state === 'active')!;
     expect(barrel.challenge).toBeDefined(); engine.targetId = -barrel.id;
-    type(engine, barrel.challenge!.word.answer);
-    expect(shots(engine)).toHaveLength(0); expect(barrel.resolving).toBeFalsy();
+    const answer = barrel.challenge!.word.answer;
+    type(engine, answer);
+    expect(shots(engine)).toHaveLength(answer.length - 1); expect(barrel.resolving).toBeFalsy();
     engine.step(2200);
     expect(barrel.state).toBe('used'); expect(engine.snapshot().words).toBe(7);
   });
 
-  it('reaches a Boss outside its solid body and cannot cross it in either direction', () => {
-    const { engine, target } = prepare('knight', true); type(engine, 'planet'); engine.step(875);
-    expect(shots(engine)).toHaveLength(1); expect(engine.playerX).toBeCloseTo(780);
+  it('leaps to a Boss outside its solid body and cannot cross it in either direction', () => {
+    const { engine, target } = prepare('knight', true); type(engine, 'planet'); shots(engine); engine.step(400);
+    expect(shots(engine)).toMatchObject([{ finisher: true }]); expect(engine.playerX).toBeCloseTo(780);
     engine.setMovement(1); engine.step(4000);
     expect(engine.playerX).toBeCloseTo(820);
     engine.playerX = 1300; engine.setMovement(-1); engine.step(4000);
@@ -172,7 +168,7 @@ describe('melee range, buffered letters and automatic approach', () => {
     const zone = engine.worldObjects.find(object => object.kind === 'healing-zone')!;
     engine.playerX = zone.x; target.x = zone.x + 400; control(engine).hp = 140;
     engine.step(1990); expect(zone.progress).toBeCloseTo(.995);
-    engine.typeKey('p'); engine.step(10);
+    type(engine, 'planet'); engine.step(10);
     expect(engine.playerX).toBeGreaterThan(zone.x);
     expect(engine.snapshot().hp).toBe(140); expect(zone.progress).toBe(0);
   });
@@ -183,16 +179,17 @@ describe('melee range, buffered letters and automatic approach', () => {
     control(engine).nextSpawn = control(engine).nextBoss = 1e9;
     for (const enemy of engine.enemies) { enemy.speed = 0; enemy.nextAttackAt = 1e9; }
     const targets = ['melee', 'ranged'].map(id => engine.enemies.find(enemy => enemy.id === engine.snapshotFor(id).target?.id)!);
-    engine.commandAs('melee', () => type(engine, targets[0].challenge.word.answer.slice(0, 3)));
+    const meleeWord = targets[0].challenge.word.answer;
+    engine.commandAs('melee', () => type(engine, meleeWord));
     engine.commandAs('ranged', () => type(engine, targets[1].challenge.word.answer.slice(0, 3)));
-    expect(engine.snapshotFor('melee')).toMatchObject({ hp: 150, maxHp: 150, hero: { charge: 0 }, combat: { queued: 3 } });
+    expect(engine.snapshotFor('melee')).toMatchObject({ hp: 150, maxHp: 150, combat: { queued: 1 } });
     expect(engine.snapshotFor('ranged')).toMatchObject({ hp: 100, maxHp: 100, hero: { charge: 3 }, combat: { queued: 0 } });
-    expect(shots(engine).map(event => event.playerId)).toEqual(['ranged', 'ranged', 'ranged']);
+    expect(shots(engine).map(event => event.playerId)).toEqual([...Array(meleeWord.length - 1).fill('melee'), 'ranged', 'ranged', 'ranged']);
     engine.setPartyConnected('melee', false); engine.step(4000);
     expect(engine.snapshotFor('melee')).toMatchObject({ input: '', combat: { queued: 0, approaching: false } });
-    expect(shots(engine)).toHaveLength(0);
+    expect(shots(engine).filter(event => event.playerId === 'melee')).toHaveLength(0);
     engine.setPartyConnected('melee', true); engine.step(10);
-    engine.commandAs('melee', () => { type(engine, targets[0].challenge.word.answer.slice(0, 2)); control(engine).hurt(200, targets[0]); });
+    engine.commandAs('melee', () => { type(engine, meleeWord); control(engine).hurt(200, targets[0]); });
     expect(engine.snapshotFor('melee')).toMatchObject({ hp: 0, combat: { queued: 0, approaching: false } });
     expect(engine.snapshotFor('ranged').phase).toBe('playing');
   });

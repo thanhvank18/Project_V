@@ -106,7 +106,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
 
   useEffect(() => {
     const unsubscribe = engine.subscribeRoom(setRoom);
-    engine.connect();
+    engine.open();
     return () => { unsubscribe(); engine.dispose(); };
   }, [engine]);
   const acknowledgedHero = room.players.find(player => player.id === room.selfId)?.heroId;
@@ -325,7 +325,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
       <div className="game-footer"><div><button className="text-button" onClick={() => showPanel('help')}>{t("Hướng dẫn")}</button><button className="icon-button" onClick={() => void toggleFullscreen()} aria-label={fullscreen ? t("Thoát toàn màn hình") : t("Toàn màn hình")}>{fullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button></div></div>
     </section>
 
-    <footer className="page-footer"><span>{t(customDeck ? 'Bộ tự tạo có thể chơi lại trong thời hạn của link.' : 'Prototype · Tiến trình chỉ lưu trên trình duyệt này.')}</span></footer>
+    {customDeck && <footer className="page-footer"><span>{t('Bộ tự tạo có thể chơi lại trong thời hạn của link.')}</span></footer>}
     {saveError && <p className="storage-notice" role="status">{t(saveError)}</p>}
 
     {snapshot.phase === 'paused' && !panel && <Modal title={room.status === 'disconnected' || room.status === 'connecting' ? t("Đang mất kết nối phòng") : t("Nghỉ lấy hơi.")} onClose={room.status === 'disconnected' || room.status === 'connecting' ? () => engine.connect() : resume} className="pause-modal">
