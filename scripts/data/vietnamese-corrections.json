@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "2026-10-26-reviewed-common-senses",
+  "revision": "2026-12-02-beginner-game-senses",
   "sourceSha256": "ed9abf18f5b3c257f8bb08b7e3e2fedf6be126ed3b021843c5316ee082db4353",
   "method": "Explicitly authored paired VI/EN meanings. References support word class or grammatical forms; wording is original. This subset is reviewed, not the entire source dictionary.",
   "entries": {
@@ -184,6 +184,19 @@
       "reason": "Choose the explicitly reviewed common game sense and its matching part of speech; other valid senses are not declared incorrect.",
       "references": [
         "https://dictionary.cambridge.org/dictionary/english/bettor"
+      ]
+    },
+    "bit": {
+      "before": {
+        "meaning": "miếng (thức ăn...); mảnh mẫu",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "một chút, mẩu nhỏ",
+      "partOfSpeech": "noun",
+      "englishMeaning": "A small piece or amount.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/bit"
       ]
     },
     "bled": {
@@ -533,6 +546,19 @@
         "https://dictionary.cambridge.org/dictionary/english/could"
       ]
     },
+    "course": {
+      "before": {
+        "meaning": "tiến trình, dòng; quá trình diễn biến",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "khóa học; tiến trình",
+      "partOfSpeech": "noun",
+      "englishMeaning": "A series of lessons, or the way something develops.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/course"
+      ]
+    },
     "crazy": {
       "before": {
         "meaning": "quá say mê",
@@ -701,6 +727,19 @@
       "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
       "references": [
         "https://dictionary.cambridge.org/dictionary/english/doing"
+      ]
+    },
+    "don": {
+      "before": {
+        "meaning": "đông (tước hiệu tây-ban-nha)",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "mặc vào, đội vào (quần áo, mũ)",
+      "partOfSpeech": "verb",
+      "englishMeaning": "To put on clothing.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/don"
       ]
     },
     "done": {
@@ -1036,6 +1075,19 @@
         "https://dictionary.cambridge.org/dictionary/english/find"
       ]
     },
+    "fine": {
+      "before": {
+        "meaning": "tốt, nguyên chất (vàng, bạc...)",
+        "partOfSpeech": "adjective"
+      },
+      "meaning": "ổn, khỏe, tốt",
+      "partOfSpeech": "adjective",
+      "englishMeaning": "Satisfactory, healthy, or good enough.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/fine"
+      ]
+    },
     "first": {
       "before": {
         "meaning": "thứ nhất",
@@ -1117,6 +1169,19 @@
         "https://dictionary.cambridge.org/grammar/british-grammar/irregular-verbs"
       ]
     },
+    "for": {
+      "before": {
+        "meaning": "thay cho, thế cho, đại diện cho",
+        "partOfSpeech": "preposition"
+      },
+      "meaning": "cho, để, dành cho",
+      "partOfSpeech": "preposition",
+      "englishMeaning": "Intended to be given to or used by.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/for"
+      ]
+    },
     "foregone": {
       "before": {
         "meaning": "động tính từ quá khứ của forego",
@@ -1182,6 +1247,19 @@
       "reason": "Reviewed unresolved level-1 to level-4 entry against the available English source senses; preserve a valid lexical sense and correct source POS or broken gloss.",
       "references": [
         "https://en.wiktionary.org/wiki/freaked"
+      ]
+    },
+    "from": {
+      "before": {
+        "meaning": "từ",
+        "partOfSpeech": "preposition"
+      },
+      "meaning": "từ (chỉ nơi xuất phát hoặc nguồn gốc)",
+      "partOfSpeech": "preposition",
+      "englishMeaning": "Used to show the starting point or origin of something.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/from"
       ]
     },
     "froze": {
@@ -1580,6 +1658,19 @@
         "https://scrabble.merriam.com/finder/jake"
       ]
     },
+    "just": {
+      "before": {
+        "meaning": "công bằng",
+        "partOfSpeech": "adjective"
+      },
+      "meaning": "chỉ, vừa mới, đúng là",
+      "partOfSpeech": "adverb",
+      "englishMeaning": "Only, simply, or very recently.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/just"
+      ]
+    },
     "kibitzer": {
       "before": {
         "meaning": "<mỹ>",
@@ -1606,6 +1697,19 @@
         "https://dictionary.cambridge.org/dictionary/english/kid"
       ]
     },
+    "kind": {
+      "before": {
+        "meaning": "loài giống",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "loại, kiểu",
+      "partOfSpeech": "noun",
+      "englishMeaning": "A group of things that share the same qualities.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/kind"
+      ]
+    },
     "laden": {
       "before": {
         "meaning": "thời quá khứ của lade",
@@ -1617,6 +1721,19 @@
       "reason": "Replace an incomplete usage label, damaged source clue, or bare grammatical form note with an explicitly paired lexical meaning and matching POS. For valid homographs, retain only the selected game sense.",
       "references": [
         "https://en.wiktionary.org/wiki/laden"
+      ]
+    },
+    "lady": {
+      "before": {
+        "meaning": "vợ, phu nhân",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "quý bà, người phụ nữ",
+      "partOfSpeech": "noun",
+      "englishMeaning": "A polite word for a woman.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/lady"
       ]
     },
     "laid": {
@@ -1780,6 +1897,19 @@
         "https://dictionary.cambridge.org/dictionary/english/little"
       ]
     },
+    "lot": {
+      "before": {
+        "meaning": "thăm, việc rút thăm; sự chọn bằng cách rút thăm",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "nhiều, số lượng lớn",
+      "partOfSpeech": "noun",
+      "englishMeaning": "A large number or amount.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/lot"
+      ]
+    },
     "louder": {
       "before": {
         "meaning": "máy chất tải; thiết bị chất tải",
@@ -1846,6 +1976,19 @@
         "https://dictionary.cambridge.org/dictionary/english/married"
       ]
     },
+    "matter": {
+      "before": {
+        "meaning": "chất, vật chất",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "vấn đề, chuyện",
+      "partOfSpeech": "noun",
+      "englishMeaning": "A situation or subject that is being dealt with.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/matter"
+      ]
+    },
     "mean": {
       "before": {
         "meaning": "khoảng giữa, trung độ, trung gian, trung dung",
@@ -1898,6 +2041,19 @@
       "reason": "Choose the explicitly reviewed common game sense and its matching part of speech; other valid senses are not declared incorrect.",
       "references": [
         "https://dictionary.cambridge.org/dictionary/english/might"
+      ]
+    },
+    "miss": {
+      "before": {
+        "meaning": "cô",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "nhớ (ai đó), bỏ lỡ",
+      "partOfSpeech": "verb",
+      "englishMeaning": "To fail to catch or reach, or to feel sad that someone is absent.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/miss"
       ]
     },
     "missile": {
@@ -1992,6 +2148,19 @@
         "https://dictionary.cambridge.org/dictionary/english/myself"
       ]
     },
+    "next": {
+      "before": {
+        "meaning": "sát, gần, ngay bên, bên cạnh",
+        "partOfSpeech": "adjective"
+      },
+      "meaning": "tiếp theo, kế tiếp",
+      "partOfSpeech": "adjective",
+      "englishMeaning": "Coming immediately after the present one.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/next"
+      ]
+    },
     "nobody": {
       "before": {
         "meaning": "không ai, không người nào",
@@ -2081,6 +2250,19 @@
       "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
       "references": [
         "https://dictionary.cambridge.org/dictionary/english/office"
+      ]
+    },
+    "okay": {
+      "before": {
+        "meaning": "sự đồng ý, sự tán thành",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "ổn, được",
+      "partOfSpeech": "adjective",
+      "englishMeaning": "Acceptable or all right.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/okay"
       ]
     },
     "one": {
@@ -2279,6 +2461,19 @@
       "reason": "Reviewed unresolved level-1 to level-4 entry against the available English source senses; preserve a valid lexical sense and correct source POS or broken gloss.",
       "references": [
         "https://en.wiktionary.org/wiki/pinky"
+      ]
+    },
+    "point": {
+      "before": {
+        "meaning": "mũi nhọn (giùi...) mũi kim, đầu ngòi bút; nhánh gạc (hươu nai); cánh (sao)",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "điểm; ý chính",
+      "partOfSpeech": "noun",
+      "englishMeaning": "A particular place, moment, score, or main idea.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/point"
       ]
     },
     "policeman": {
@@ -3018,6 +3213,19 @@
         "https://en.wiktionary.org/wiki/state"
       ]
     },
+    "still": {
+      "before": {
+        "meaning": "im, yên, tĩnh mịch",
+        "partOfSpeech": "adjective"
+      },
+      "meaning": "vẫn, vẫn còn",
+      "partOfSpeech": "adverb",
+      "englishMeaning": "Continuing until now or until a particular time.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/still"
+      ]
+    },
     "stole": {
       "before": {
         "meaning": "thời quá khứ của steal",
@@ -3101,6 +3309,19 @@
         "https://dictionary.cambridge.org/grammar/british-grammar/irregular-verbs"
       ]
     },
+    "such": {
+      "before": {
+        "meaning": "thật là, quả là",
+        "partOfSpeech": "adjective"
+      },
+      "meaning": "như vậy, như thế",
+      "partOfSpeech": "adjective",
+      "englishMeaning": "Of the kind already mentioned.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/such"
+      ]
+    },
     "suddenly": {
       "before": {
         "meaning": "một cách bất ngờ",
@@ -3126,6 +3347,19 @@
       "reason": "Correct a copied base-word sense or replace a grammatical cross-reference with the inflected verb sense.",
       "references": [
         "https://dictionary.cambridge.org/grammar/british-grammar/irregular-verbs"
+      ]
+    },
+    "supposed": {
+      "before": {
+        "meaning": "cho là nó có, coi như là đúng",
+        "partOfSpeech": "adjective"
+      },
+      "meaning": "lẽ ra phải, được cho là",
+      "partOfSpeech": "adjective",
+      "englishMeaning": "Expected or required to do something.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/supposed"
       ]
     },
     "swept": {
@@ -3817,6 +4051,32 @@
         "https://dictionary.cambridge.org/dictionary/english/want"
       ]
     },
+    "wanted": {
+      "before": {
+        "meaning": "cần, được cần đến, được yêu cầu, được đòi hỏi",
+        "partOfSpeech": "adjective"
+      },
+      "meaning": "bị truy nã",
+      "partOfSpeech": "adjective",
+      "englishMeaning": "Sought by the police for a crime.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/wanted"
+      ]
+    },
+    "watch": {
+      "before": {
+        "meaning": "đồng hồ quả quít; đồng hồ đeo tay",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "xem, theo dõi",
+      "partOfSpeech": "verb",
+      "englishMeaning": "To look at something for a period of time.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/watch"
+      ]
+    },
     "welcome": {
       "before": {
         "meaning": "được tiếp đ i ân cần, được hoan nghênh",
@@ -3867,6 +4127,19 @@
       "reason": "Reviewed unresolved level-1 to level-4 entry against the available English source senses; preserve a valid lexical sense and correct source POS or broken gloss.",
       "references": [
         "https://en.wiktionary.org/wiki/which"
+      ]
+    },
+    "while": {
+      "before": {
+        "meaning": "lúc, chốc, lát",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "trong khi",
+      "partOfSpeech": "conjunction",
+      "englishMeaning": "During the time that something happens.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/while"
       ]
     },
     "whining": {
@@ -3948,6 +4221,19 @@
       "reason": "Correct a copied base-word sense or replace a grammatical cross-reference with the inflected verb sense.",
       "references": [
         "https://dictionary.cambridge.org/grammar/british-grammar/irregular-verbs"
+      ]
+    },
+    "word": {
+      "before": {
+        "meaning": "từ",
+        "partOfSpeech": "noun"
+      },
+      "meaning": "từ ngữ, lời nói",
+      "partOfSpeech": "noun",
+      "englishMeaning": "A single unit of language that has meaning.",
+      "reason": "Reviewed beginner game sense: correct a malformed gloss or POS, or prefer the everyday sense over a rare first source sense.",
+      "references": [
+        "https://dictionary.cambridge.org/dictionary/english/word"
       ]
     },
     "wore": {

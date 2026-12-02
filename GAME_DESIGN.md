@@ -121,6 +121,13 @@ Cập nhật theo phản hồi 22/10/2026: mỗi kill thực sự, bao gồm Tan
 
 Nhân vật bị thương có screen shake ngắn trên lớp thế giới. Khi HP dưới 30% máu tối đa, thế giới lắc nhẹ và vignette nhịp chậm báo choáng; HP trở lại từ 30% máu tối đa trở lên thì xóa trạng thái này. HUD, input và nhãn câu đố giữ ổn định. Reduced Motion tắt shake và dao động, vẫn giữ tín hiệu nguy hiểm nhìn thấy.
 
+### Nâng cấp, tinh anh và Boss theo khu — 02/12/2026
+
+- **Lên cấp:** sau 5, 11, 19, 29, 41… từ hoàn thành, mỗi người chơi chọn 1 trong 3 nâng cấp (phím 1–3 hoặc bấm thẻ). Chơi một mình thì trận tạm ngưng khi chọn; co-op vẫn chạy và chỉ khóa gõ của người đang chọn. Nâng cấp: xuyên (làm khựng thêm zombie gần mục tiêu), hút máu (+3 HP mỗi từ), chí mạng sạch (từ không sai gây gấp đôi), da thép (+20 HP tối đa), tập trung (kỹ năng cần ít hơn 1 chữ), nhanh nhẹn (+15% tốc độ), hàn khí (chữ trúng làm chậm 35%), chấn động (đẩy lùi quanh mục tiêu), nhặt nhạnh (+12% cơ hội rơi đồ).
+- **Tinh anh** (từ 12 từ, tối đa 1 con cùng lúc): Khổng lồ chỉ bị đẩy lùi bởi chữ cuối, Phân bào tách ra 2 zombie chạy nhanh khi chết, Bóng ma lao rất nhanh rồi rút xa.
+- **Boss theo khu:** Phố cũ và Công viên là Tank Bảo Hộ; Ga bỏ hoang là Mẹ Bầy (gọi thêm zombie); Bờ sông là Kẻ Càn Quét (lao liên tục); Khu nhà máy là Lò Thiêu (phóng lửa vào chỗ người chơi đứng). Mỗi Boss đã hạ đẩy Boss sau lên ít nhất một bậc.
+- Các luật này bật bằng tùy chọn `arcade` của engine; client và server phòng đều bật. Engine mặc định giữ luật cổ điển cho test.
+
 ## Học từ và dữ liệu
 
 Nhật ký đã gặp được ghi ngay khi một câu đố được đưa ra, gồm đáp án chính và mọi alias chuẩn hóa của từ đó. Bỏ dở trận, về menu, khởi động trận mới hoặc tải lại không làm từ đã xuất hiện trở lại pool. Nhật ký v2 chia theo tiền tố đáp án để không ghi lại toàn bộ lịch sử từ điển ở mỗi lần gặp từ; dữ liệu v1 và các mục `progress.words` cũ được hợp nhất khi nạp. Từ chỉ được giữ trước cho lớp giáp/Boss chưa được ghi vào nhật ký cho đến khi thực sự thành câu đố.
@@ -151,7 +158,7 @@ Chọn từ chưa gặp ở bậc hiện tại trước, rồi bậc thấp hơn
 
 Tăng bậc chỉ ảnh hưởng lượt chọn từ tiếp theo. Không đổi câu đố đang nhìn thấy hoặc chuỗi từ đã giữ trước của quái giáp/Boss giữa chừng.
 
-Boss sinh tồn chỉ xuất hiện khi giữ đủ 9 từ dài ở bậc hiện tại hoặc thấp hơn, tránh buộc người mới giải từ khó sớm; thiếu thì hoãn Boss. Chế độ tập Boss cho phép lấy từ dài cao hơn bậc và thông báo rõ. Mọi reservation vẫn có tính nguyên tử, giữ chính sách không lặp và thắng khi cạn toàn bộ kho. Nhịp spawn và giới hạn quái giữ cơ chế hiện có; không tăng tốc di chuyển chỉ vì đổi bậc từ.
+Boss sinh tồn chỉ xuất hiện khi giữ đủ 9 từ dài ở bậc hiện tại hoặc thấp hơn, tránh buộc người mới giải từ khó sớm; thiếu thì hoãn Boss. Chế độ tập Boss cho phép lấy từ dài cao hơn bậc và thông báo rõ. Mọi reservation vẫn có tính nguyên tử, giữ chính sách không lặp và thắng khi cạn toàn bộ kho. Quái đầu tiên xuất hiện sau 4,5 giây; khoảng cách spawn bắt đầu 5,2 giây và giảm 40 ms mỗi từ, tối thiểu 2,8 giây. Giới hạn quái trên màn hình tăng thêm 1 sau mỗi 12 từ, tối đa 6 (playtest cho thấy người gõ đều tay không bị chạm trong 3 phút đầu). Không tăng tốc di chuyển chỉ vì đổi bậc từ.
 
 ## Phạm vi và kế hoạch
 

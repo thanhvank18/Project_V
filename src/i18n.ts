@@ -19,7 +19,9 @@ export function translate(language: Language, text: string, values: readonly (st
   let result = language === 'en' ? english[text] ?? text.split(/(?<=\.) /).map(sentence => english[sentence] ?? sentence).join(' ') : text;
   if (language === 'en') {
     result = result.replace(/^Người chơi (\d+)$/, 'Player $1').replace(/^Đang đọc (.+)$/, 'Speaking $1')
-      .replace(/^Tank chuyển phase (\d+)! Quan sát đòn đập đất\.$/, 'Tank enters phase $1! Watch its ground slam.');
+      .replace(/^Tank chuyển phase (\d+)! Quan sát đòn đập đất\.$/, 'Tank enters phase $1! Watch its ground slam.')
+      .replace(/^Boss chuyển phase (\d+)! Quan sát đòn đập đất\.$/, 'The Boss enters phase $1! Watch the markers.')
+      .replace(/^Nâng cấp: (.+)!$/, (_, name: string) => `Upgrade: ${english[name] ?? name}!`);
   }
   return result.replace(/\{(\d+)\}/g, (token, index: string) => values[Number(index)] === undefined ? token : String(values[Number(index)]));
 }

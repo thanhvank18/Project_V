@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeEnglishDefinitions, vocabularyForLanguage } from './englishDictionary';
+import { isGrammaticalForm, mergeEnglishDefinitions, vocabularyForLanguage } from './englishDictionary';
 import { getWordMeaning } from './localization';
 import { createChallenge } from './vocabulary';
 import { WordDeck } from './wordDeck';
@@ -87,5 +87,16 @@ describe('reviewed bilingual vocabulary', () => {
     expect(challenges[0].hint).toBe('a _ _ _ _ e r');
     expect(challenges[1].hint).toBe('a _ _ _ _ o r');
     expect(words.every(word => !('translationHint' in word))).toBe(true);
+  });
+  it('keeps grammatical forms out of combat when their lemma carries the same clue', () => {
+    const entry = (answer: string, meaning: string, learningLevel: Word['learningLevel'], partOfSpeech: Word['partOfSpeech'] = 'verb'): Word =>
+      ({ id: `csv-${answer}`, answer, meaning, category: 'CSV', partOfSpeech, difficulty: 1, learningLevel });
+    const words = [entry('work', 'làm việc', 1), entry('working', 'đang làm việc (dạng -ing của work)', 1),
+      entry('tell', 'nói, nói với', 1), entry('told', 'nói, nói với', 1), entry('child', 'đứa trẻ', 1, 'noun'),
+      entry('children', 'đứa trẻ', 1, 'noun'), entry('morn', 'buổi sáng', 9, 'noun'), entry('morning', 'buổi sáng', 1, 'noun'),
+      entry('want', 'muốn', 1), entry('wanted', 'bị truy nã', 1, 'adjective'), entry('going', 'đang đi (dạng -ing của go)', 1)];
+    const bank = new Map(words.map(word => [word.answer, word]));
+    expect(words.filter(word => isGrammaticalForm(word, bank)).map(word => word.answer)).toEqual(['working', 'told', 'children']);
+    expect(vocabularyForLanguage(words, 'vi').map(word => word.answer)).toEqual(['work', 'tell', 'child', 'morn', 'morning', 'want', 'wanted', 'going']);
   });
 });

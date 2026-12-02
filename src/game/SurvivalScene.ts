@@ -12,7 +12,8 @@ import { getHeroSkill } from './heroSkills';
 import { getHeroCombat } from './heroCombat';
 import { GameAudio, type AudioState } from './GameAudio';
 import { audioCueForEvent } from './combatAudio';
-import { BOSS_SLAM_RANGE, canTargetEnemy, WORLD_WIDTH } from './engine';
+import { BOSS_SLAM_RANGE, canTargetEnemy, FURNACE_RADIUS, WORLD_WIDTH } from './engine';
+import { BOSSES, ELITES } from './specialEnemies';
 import { createWorldBackdrop } from './worldBackdrop';
 import { preloadSky, RotatingSky } from './RotatingSky';
 import { CHARGE_RADIUS, RANGED_RADIUS } from './tacticalRules';
@@ -490,8 +491,10 @@ export class SurvivalScene extends Phaser.Scene {
       else if (recoveringAttack && !stunned) this.setSpritePose(view.sprite, attackKey, attackRecoveryFrame(impactAge, 260, attackTiming), character);
       else if (preparingAttack && !stunned) this.setSpritePose(view.sprite, attackKey, attackAnticipationFrame(windup, attackTiming), character);
       else this.paintSprite(view.sprite, action?.key ?? defaultKey, action ? this.actionElapsed(action) : view.gaitPhase * animationDuration(defaultKey), character);
-      view.sprite.setTint(stunned || view.flashUntil > this.visualClock ? 0xffe1b0 : frozen ? 0xc6f2fa : slowed ? 0xe5d5ad : isBoss ? bossPhaseTint(enemy.bossPhase) : 0xffffff);
-      const baseScale = character.displayScale;
+      const identityTint = isBoss ? enemy.bossVariant && enemy.bossVariant !== 'tank' ? BOSSES[enemy.bossVariant].tint : bossPhaseTint(enemy.bossPhase)
+        : enemy.elite ? ELITES[enemy.elite].tint : 0xffffff;
+      view.sprite.setTint(stunned || view.flashUntil > this.visualClock ? 0xffe1b0 : frozen ? 0xc6f2fa : slowed ? 0xe5d5ad : identityTint);
+      const baseScale = character.displayScale * (enemy.elite ? ELITES[enemy.elite].scale : 1);
       const staggerProgress = (this.engine.clock - view.staggerStart) / Math.max(1, view.staggerDuration);
       const recoil = !isBoss && stunned && !this.options.reducedMotion ? Math.sin(Math.min(1, staggerProgress * 4) * Math.PI / 2) * (1 - Math.max(0, staggerProgress - 0.7) / 0.3) : 0;
       const outward = enemy.x >= (enemy.attackTargetX ?? aggroX) ? 1 : -1;
@@ -525,10 +528,10 @@ export class SurvivalScene extends Phaser.Scene {
       const claimColor = owner ? `#${partyColor(snapshot.party!.players, owner.id).toString(16).padStart(6, '0')}` : '#b8def3';
       // Phaser setColor rerasterizes the canvas even when the color is unchanged.
       if (view.protectedLabel.style.color !== claimColor) view.protectedLabel.setColor(claimColor);
-      const content = `${this.options.language}|${enemy.challenge.prompt}|${visibleHint}|${word.meaning}|${word.partOfSpeech}|${enemy.hp}|${target}|${enemy.bossPhase}|${enemy.role}|${owner?.id}`;
+      const content = `${this.options.language}|${enemy.challenge.prompt}|${visibleHint}|${word.meaning}|${word.partOfSpeech}|${enemy.hp}|${target}|${enemy.bossPhase}|${enemy.role}|${owner?.id}|${enemy.elite}`;
       if (content !== view.lastText) {
         view.lastText = content;
-        const role = enemy.role === 'shield' ? this.text('HỘ VỆ', 'GUARD') : enemy.role === 'ranged' ? this.text('XẠ THỦ', 'RANGED') : enemy.role === 'summoner' ? this.text('TRIỆU HỒI', 'SUMMONER') : '';
+        const role = enemy.elite ? localizeText(ELITES[enemy.elite].label, this.options.language ?? 'vi').toUpperCase() : enemy.role === 'shield' ? this.text('HỘ VỆ', 'GUARD') : enemy.role === 'ranged' ? this.text('XẠ THỦ', 'RANGED') : enemy.role === 'summoner' ? this.text('TRIỆU HỒI', 'SUMMONER') : '';
         view.descriptor.setText(`${localizeText(PART_OF_SPEECH_LABELS[word.partOfSpeech], this.options.language ?? 'vi')}${role ? ` · ${role}` : ''}${enemy.kind === 'armored' ? ` · ${this.text('GIÁP', 'ARMOR')} ${enemy.hp}/${enemy.maxHp}` : isBoss ? ` · ${this.text('GIAI ĐOẠN', 'PHASE')} ${enemy.bossPhase}` : ''}`);
         const isMeaningPrompt = enemy.challenge.prompt.trim().toLocaleLowerCase(this.options.language ?? 'vi') === word.meaning.trim().toLocaleLowerCase(this.options.language ?? 'vi');
         const isFill = enemy.challenge.kind === 'fill';
@@ -554,7 +557,9 @@ export class SurvivalScene extends Phaser.Scene {
         const duration = view.attackDuration;
         const remaining = enemy.attackUntil - this.engine.clock;
         if (!this.tacticalEffects) this.drawSlamTelegraph(enemy, Phaser.Math.Clamp(1 - remaining / duration, 0, 1));
-        view.slamLabel.setText(enemy.attackKind === 'charge' ? this.text('XUNG PHONG · RA NGOÀI LÀN', 'CHARGE · LEAVE THE LANE') : this.text('ĐẬP ĐẤT · VÙNG ĐÃ KHÓA', 'SLAM · AREA LOCKED'));
+        view.slamLabel.setText(enemy.attackKind === 'charge' ? this.text('XUNG PHONG · RA NGOÀI LÀN', 'CHARGE · LEAVE THE LANE')
+          : enemy.attackKind === 'ranged' ? this.text('LỬA RƠI · RỜI KHỎI VÒNG', 'FIRE · LEAVE THE CIRCLE')
+            : enemy.attackKind === 'summon' ? this.text('GỌI ĐÀN · SẮP CÓ THÊM ZOMBIE', 'SUMMON · MORE ZOMBIES') : this.text('ĐẬP ĐẤT · VÙNG ĐÃ KHÓA', 'SLAM · AREA LOCKED'));
         view.slamLabel.setVisible(onscreen && (remaining > duration - 450 || remaining < 280)).setX(Phaser.Math.Clamp(this.screenX(enemy.attackTargetX ?? enemy.x), 160, 1120));
       }
       if (!onscreen && !target) continue;
@@ -654,7 +659,7 @@ export class SurvivalScene extends Phaser.Scene {
       if (enemy.attackUntil <= this.engine.clock || kind === 'melee') continue;
       telegraphs.push({ kind, x: enemy.attackStartX ?? enemy.x, targetX: enemy.attackTargetX ?? enemy.x,
         from: enemy.attackStartX ?? enemy.x, to: enemy.attackTargetX ?? enemy.x,
-        radius: kind === 'charge' ? CHARGE_RADIUS : kind === 'ranged' ? RANGED_RADIUS : BOSS_SLAM_RANGE,
+        radius: kind === 'charge' ? CHARGE_RADIUS : kind === 'ranged' ? enemy.kind === 'tank' ? FURNACE_RADIUS : RANGED_RADIUS : kind === 'summon' && enemy.kind === 'tank' ? 120 : BOSS_SLAM_RANGE,
         phase: enemy.bossPhase, progress: Phaser.Math.Clamp(1 - (enemy.attackUntil - this.engine.clock) / (view?.attackDuration ?? 1500), 0, 1) });
     }
     this.tacticalEffects?.render(this.visualClock, this.options.reducedMotion, snapshot.phase === 'menu' ? [] : this.engine.worldObjects ?? [],
@@ -786,6 +791,11 @@ export class SurvivalScene extends Phaser.Scene {
       this.gameAudio?.play('pickup');
     } else if (event.type === 'formation') {
       this.tacticalEffects?.emit('summon', x, this.visualClock, 75);
+    } else if (event.type === 'upgrade-offer' && ownEvent) {
+      this.tacticalEffects?.emit('summon', x, this.visualClock, 90);
+      this.gameAudio?.play('skill');
+    } else if (event.type === 'upgrade' && ownEvent) {
+      this.tacticalEffects?.emit('heal', x, this.visualClock, 70);
     } else if (event.type === 'momentum') {
       if ((event.value ?? 0) > 0) { this.float(this.text(`HOÀN HẢO · NHỊP ${event.value}`, `PERFECT · MOMENTUM ${event.value}`), actor?.x ?? this.engine.playerX, GROUND - characterVisualHeight(getHeroCharacter(actor?.heroId ?? this.heroCharacter.id)) - 20, '#ffe19d', 850); this.gameAudio?.play('skill'); }
     } else if (event.type === 'game-over') {

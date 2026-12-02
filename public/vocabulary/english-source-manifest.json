@@ -50,9 +50,9 @@
   "editions": [
     {
       "path": "scripts/data/vietnamese-corrections.json",
-      "bytes": 175353,
-      "sha256": "c84a99da82efa8cc91a18aab6357101fdddb27fc34bb26b6b0249f2a1b25f358",
-      "entries": 309,
+      "bytes": 186826,
+      "sha256": "01453e9ab0cb29d63367c25f79a335bc1f45ba40168583e1413d20dcab0d8a2e",
+      "entries": 331,
       "exclusions": 0
     },
     {
@@ -111,7 +111,7 @@
   "output": {
     "path": "public/vocabulary/english-definitions.json",
     "entries": 65573,
-    "bytes": 12189887,
-    "sha256": "f0678a217470270eccd5c53693a2601bfaf030a948c33e78917fedd61e2b03cf"
+    "bytes": 12190282,
+    "sha256": "63a40a8806b35faff33852e9f1bab41cd62c2ebd08f3e82e50d1cd89639430e0"
   }
 }

@@ -11,21 +11,40 @@ import { getLearningProgress, getWordLearningLevel } from './learningProgression
 import { BARREL_RADIUS, CHARGE_RADIUS, clipAtGate, createWorldObjects, HEAL_DWELL_MS, insideLane, MAX_ENEMIES, MOMENTUM_LIFETIME, RANGED_RADIUS, shieldsFollowers } from './tacticalRules';
 import { createActorState, type ActorState, type PartyActor, type QueuedLetter } from './partyState';
 import { attackReach, getHeroCombat, MELEE_LETTER_INTERVAL } from './heroCombat';
+import { rollUpgradeOffer, upgradeMilestone, UPGRADES, type UpgradeId } from './upgrades';
+import { bossVariantFor, BOSSES, ELITE_FROM_WORDS, ELITE_KINDS, ELITES } from './specialEnemies';
+import { DISTRICTS, getDistrictAt } from './worldLayout';
+import type { EliteKind } from './types';
+
+/** Gameplay-RNG-independent roll, so upgrades and elites never shift spawn or loot sequences. */
+export function hashRoll(...values: number[]): number {
+  let h = 0x9e3779b9;
+  for (const value of values) { h = Math.imul(h ^ (value | 0), 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; }
+  return (h >>> 0) / 4294967296;
+}
 export { WORLD_WIDTH } from './worldLayout';
 
 export const PLAYER_X = 640;
 export const PLAYER_SPEED = 160;
+/** Playtests showed a steady typist was never touched early on, so pressure starts sooner and ramps faster. */
+export const FIRST_SPAWN_MS = 4500;
+export const spawnInterval = (words: number): number => Math.max(2800, 5200 - words * 40);
 /** Extra speed multiple while a melee hero leaps in for the finishing letter. */
 export const LEAP_SPEED_BONUS = 3;
 export const PLAYER_BOUNDS = { min: 240, max: WORLD_WIDTH - 240 };
 export const BOSS_SLAM_RANGE = 300;
+export const FURNACE_RADIUS = 110;
 export const JAM_MS = 300;
 export const STUN_MS: Record<EnemyKind, number> = { normal: 300, runner: 300, armored: 300, tank: 0 };
 export const ENEMY_SPEED: Record<EnemyKind, number> = { normal: 14, runner: 33, armored: 10, tank: 7 };
 const KINDS: ChallengeKind[] = ['scramble', 'missing', 'translate', 'hint'];
 interface Projectile { shotId: number; enemyId: number; challengeId: number; index: number; firedAt: number; due: number; final: boolean; glyph: string; effective: boolean; ownerId?: string }
 type CombatTarget = Enemy | { id: number; kind: 'barrel'; x: number; challenge: Challenge };
-export interface GameEngineOptions { damageMode?: DamageMode }
+export interface GameEngineOptions {
+  damageMode?: DamageMode;
+  /** Level-up upgrades, elite enemies and district Bosses. Off keeps the classic rules. */
+  arcade?: boolean;
+}
 
 /** A nearer Tank shields everything farther away on its side, including other Tanks. */
 export function canTargetEnemy(enemies: Enemy[], candidate: Enemy, playerX = PLAYER_X): boolean {
@@ -45,6 +64,7 @@ export class GameEngine implements EnginePort {
   private movement: -1 | 0 | 1 = 0;
   private hp = 100;
   private readonly damageMode: DamageMode;
+  private readonly arcade: boolean;
   private score = 0;
   private combo = 0;
   private bestCombo = 0;
@@ -106,6 +126,9 @@ export class GameEngine implements EnginePort {
   private approachTargetId: number | null = null;
   private nextMeleeShotAt = 0;
   private combatPaused = false;
+  private upgrades: Partial<Record<UpgradeId, number>> = {};
+  private upgradeOffer: UpgradeId[] = [];
+  private upgradeWords = 0;
 
   private captureActor(): ActorState {
     return { playerX: this.playerX, targetId: this.targetId, hp: this.hp, movement: this.movement,
@@ -116,7 +139,8 @@ export class GameEngine implements EnginePort {
       wardX: this.wardX, inventory: this.inventory, momentum: this.momentum,
       momentumStreak: this.momentumStreak, momentumUntil: this.momentumUntil, healingProgress: this.healingProgress,
       queuedLetters: this.queuedLetters, queuedChallengeId: this.queuedChallengeId, approachTargetId: this.approachTargetId,
-      nextMeleeShotAt: this.nextMeleeShotAt, combatPaused: this.combatPaused };
+      nextMeleeShotAt: this.nextMeleeShotAt, combatPaused: this.combatPaused,
+      upgrades: this.upgrades, upgradeOffer: this.upgradeOffer, upgradeWords: this.upgradeWords };
   }
 
   private syncActor(): void {
@@ -141,7 +165,7 @@ export class GameEngine implements EnginePort {
   get players(): readonly PartyPlayer[] {
     this.syncActor();
     return [...this.party.values()].map(actor => ({ ...actor.member, connected: actor.connected,
-      x: actor.state.playerX, hp: actor.state.hp, maxHp: this.playerMaxHp(actor.member.heroId), targetId: actor.state.targetId }));
+      x: actor.state.playerX, hp: actor.state.hp, maxHp: this.playerMaxHp(actor.member.heroId, actor.state.upgrades), targetId: actor.state.targetId }));
   }
 
   configureParty(members: readonly PartyMember[]): void {
@@ -238,15 +262,20 @@ export class GameEngine implements EnginePort {
   constructor(private random: () => number = Math.random, progress?: Progress,
     private onWordSeen?: (word: Word) => void, bank: readonly Word[] = WORDS, options: GameEngineOptions = {}) {
     this.damageMode = options.damageMode === 'one-hit' ? 'one-hit' : 'health';
+    this.arcade = options.arcade === true;
     this.hp = this.playerMaxHp();
     this.deck = new WordDeck(bank, random);
     if (progress) this.setProgress(progress);
   }
 
-  private playerMaxHp(heroId = this.heroId): number { return this.damageMode === 'one-hit' ? 1 : getHeroCombat(heroId).maxHp; }
+  private playerMaxHp(heroId = this.heroId, upgrades = this.upgrades): number {
+    return this.damageMode === 'one-hit' ? 1 : getHeroCombat(heroId).maxHp + 20 * (upgrades.vitality ?? 0);
+  }
+
+  private stacks(id: UpgradeId): number { return this.upgrades[id] ?? 0; }
 
   private newActor(heroId: string, x: number): ActorState {
-    return { ...createActorState(heroId, x), hp: this.playerMaxHp(heroId) };
+    return { ...createActorState(heroId, x), hp: this.playerMaxHp(heroId, {}) };
   }
 
   /** Refresh persisted learning history before the next run without recreating the renderer. */
@@ -286,6 +315,8 @@ export class GameEngine implements EnginePort {
     this.phase = 'playing';
     this.hp = this.playerMaxHp();
     this.clearQueuedAttack(); this.combatPaused = false;
+    this.upgrades = {}; this.upgradeOffer = []; this.upgradeWords = 0;
+    this.hp = this.playerMaxHp();
     this.score = this.combo = this.bestCombo = this.kills = this.words = this.bossKills = 0;
     this.correctLetters = this.correctKeys = this.wrongKeys = 0;
     this.shotSequence = 0;
@@ -310,7 +341,7 @@ export class GameEngine implements EnginePort {
     this.reservations.clear();
     this.summary = null;
     this.lastPlayerHurt = -Infinity;
-    this.nextSpawn = 6500;
+    this.nextSpawn = FIRST_SPAWN_MS;
     this.nextBoss = mode === 'boss' ? 180_000 : 90_000;
     this.healingProgress = new Map(); this.claims.clear(); this.retiredActors.clear(); this.spawnActorSequence = 0;
     if (this.party.size) {
@@ -344,6 +375,8 @@ export class GameEngine implements EnginePort {
       if (this.countdown <= 0) this.phase = 'playing';
     }
     if (this.phase !== 'playing') return;
+    // A solo player choosing an upgrade gets a real breather; parties keep fighting.
+    if (this.party.size <= 1 && this.upgradeOffer.length) return;
     // Fixed-size slices make collision, stun and telegraph timing independent of render FPS.
     while (remaining > 0 && this.phase === 'playing') {
       const slice = Math.min(10, remaining);
@@ -392,21 +425,25 @@ export class GameEngine implements EnginePort {
         // Survival Bosses wait for nine long words within the run's current or lower bands.
         if (this.spawn('tank', this.countSide(-1) > this.countSide(1) ? 1 : -1, undefined, false)) {
           this.nextBoss = Infinity;
-          this.inform('CẢNH BÁO: Tank Bảo Hộ! Boss không khựng khi trúng chữ.', 5000);
+          this.inform(BOSSES[this.enemies.find(enemy => enemy.kind === 'tank')?.bossVariant ?? 'tank'].warning, 5000);
         } else this.nextBoss = this.clock + 30_000;
       }
     }
     if (this.clock >= this.nextSpawn) {
-      const cap = boss ? 3 : Math.min(6, 4 + Math.floor(this.words / 20));
+      const cap = boss ? 3 : Math.min(6, 4 + Math.floor(this.words / 12));
       if (this.enemies.length < cap) {
         const roll = this.rand();
         const kind: EnemyKind = this.words >= 4 && roll > .82 ? 'armored' : this.words >= 2 && roll > .55 ? 'runner' : 'normal';
         const side: -1 | 1 = this.countSide(-1) < this.countSide(1) ? -1 : this.countSide(1) < this.countSide(-1) ? 1 : this.rand() < .5 ? -1 : 1;
+        const elite = this.arcade && !boss && this.words >= ELITE_FROM_WORDS && !this.enemies.some(enemy => enemy.elite)
+          && hashRoll(this.runSequence, this.enemySequence, 17) < .16
+          ? ELITE_KINDS[Math.floor(hashRoll(this.runSequence, this.enemySequence, 29) * ELITE_KINDS.length)] : undefined;
         if (!boss && this.words >= 4 && this.clock >= this.nextFormationAt && this.enemies.length <= cap - 2) this.spawnFormation(side);
+        else if (elite) this.spawn(elite === 'juggernaut' ? 'armored' : elite === 'sprinter' ? 'runner' : 'normal', side, undefined, true, 'melee', undefined, elite);
         else this.spawn(kind, side);
       }
       // Only spawn frequency ramps. Speed and visible-enemy caps stay bounded.
-      this.nextSpawn = this.clock + Math.max(4000, 6500 - this.words * 35);
+      this.nextSpawn = this.clock + spawnInterval(this.words);
       this.spawnActorSequence++;
     }
   }
@@ -437,11 +474,11 @@ export class GameEngine implements EnginePort {
           this.emit({ type: 'attack', enemyId: enemy.id, enemyKind: enemy.kind,
             attackKind: 'melee', x: enemy.x, targetX: this.playerX, duration: 500 } satisfies AttackTelegraphEvent);
         } else if (this.clock >= enemy.attackUntil) {
-          const damage = this.hurt(enemy.kind === 'runner' ? 12 : enemy.kind === 'armored' ? 18 : 15, enemy);
+          const damage = this.hurt(enemy.elite === 'sprinter' ? 9 : enemy.elite === 'juggernaut' ? 22 : enemy.kind === 'runner' ? 12 : enemy.kind === 'armored' ? 18 : 15, enemy);
           this.emit({ type: 'attack-impact', enemyId: enemy.id, enemyKind: enemy.kind,
             attackKind: 'melee', x: enemy.x, targetX: this.playerX, hit: damage > 0, damage } satisfies AttackImpactEvent);
-          enemy.x += side * 105;
-          enemy.nextAttackAt = this.clock + 1800;
+          enemy.x += side * (enemy.elite === 'sprinter' ? 200 : 105);
+          enemy.nextAttackAt = this.clock + (enemy.elite === 'sprinter' ? 1300 : 1800);
           enemy.attackUntil = 0;
         }
       }
@@ -464,7 +501,7 @@ export class GameEngine implements EnginePort {
       && facingTarget && direction === Math.sign(facingTarget.x - this.playerX) ? .25 : 0;
     // The finisher leap covers ground several times faster than walking.
     const leap = approach && this.queuedLetters.some(letter => letter.final) ? LEAP_SPEED_BONUS : 0;
-    const speed = PLAYER_SPEED * (1 + this.momentum * .03 + (this.clock < this.dashUntil ? .4 : 0) + knightAdvance + leap);
+    const speed = PLAYER_SPEED * (1 + this.momentum * .03 + (this.clock < this.dashUntil ? .4 : 0) + knightAdvance + leap + this.stacks('swift') * .15);
     let next = Math.max(PLAYER_BOUNDS.min, Math.min(PLAYER_BOUNDS.max,
       this.playerX + direction * speed * delta / 1000));
     if (!this.movement && target) {
@@ -511,7 +548,7 @@ export class GameEngine implements EnginePort {
   }
 
   typeKey(rawKey: string): void {
-    if (this.phase !== 'playing' || this.hp <= 0) return;
+    if (this.phase !== 'playing' || this.hp <= 0 || this.upgradeOffer.length) return;
     this.enforceTargetVisibility();
     if (rawKey === 'Backspace') {
       this.input = this.input.slice(0, -1);
@@ -642,10 +679,40 @@ export class GameEngine implements EnginePort {
   private chargeHeroSkill(target: Enemy): void {
     if (this.phase !== 'playing') return;
     const skill = getHeroSkill(this.heroId);
+    const threshold = this.skillThreshold();
     this.heroCharge++;
-    if (this.heroCharge < skill.threshold) return;
-    this.heroCharge -= skill.threshold;
+    if (this.heroCharge < threshold) return;
+    this.heroCharge -= threshold;
     this.activateHeroSkill(skill, target);
+  }
+
+  private skillThreshold(): number { return Math.max(2, getHeroSkill(this.heroId).threshold - this.stacks('focus')); }
+
+  /** Pick one of the three offered upgrades; the next offer comes at a later milestone. */
+  chooseUpgrade(index: number): void {
+    if (this.phase !== 'playing' || this.hp <= 0) return;
+    const id = this.upgradeOffer[index];
+    if (!id) return;
+    this.upgrades = { ...this.upgrades, [id]: this.stacks(id) + 1 };
+    this.upgradeOffer = [];
+    if (id === 'vitality') this.hp = Math.min(this.playerMaxHp(), this.hp + 20);
+    const melee = getHeroCombat(this.heroId).class === 'melee';
+    this.emit({ type: 'upgrade', x: this.playerX, value: this.stacks(id) });
+    this.inform(`Nâng cấp: ${UPGRADES[id].name[melee ? 'melee' : 'ranged']}!`, 2200);
+    this.offerUpgradeIfDue();
+  }
+
+  private upgradePicks(): number { return Object.values(this.upgrades).reduce((total, stacks) => total + (stacks ?? 0), 0); }
+
+  private offerUpgradeIfDue(): void {
+    if (!this.arcade || this.upgradeOffer.length || this.upgradeWords < upgradeMilestone(this.upgradePicks())) return;
+    let roll = 0;
+    const seed = [this.runSequence, this.upgradePicks(), this.upgradeWords, [...(this.actorId ?? 'solo')].reduce((sum, char) => sum + char.charCodeAt(0), 0)];
+    this.upgradeOffer = rollUpgradeOffer(this.upgrades, () => hashRoll(...seed, roll++));
+    if (!this.upgradeOffer.length) return;
+    this.input = ''; this.clearQueuedAttack();
+    this.emit({ type: 'upgrade-offer', x: this.playerX });
+    this.inform('LÊN CẤP! Chọn 1 nâng cấp bằng phím 1, 2 hoặc 3.', 4000);
   }
 
   /** Preserve attack warnings when a local skill extends an existing stun/freeze interval. */
@@ -816,7 +883,8 @@ export class GameEngine implements EnginePort {
       kills: this.kills, words: this.words, elapsed: this.clock, input: this.input, locked: this.input.length > 0,
       jamRemaining: Math.max(0, this.jamUntil - this.clock), countdown: this.countdown, enemyCount: this.enemies.length,
       target: target ? { id: target.id, kind: target.kind, prompt: target.challenge.prompt,
-        appearanceId: targetCharacter!.id, name: targetCharacter!.name, label: targetCharacter!.label,
+        appearanceId: targetCharacter!.id, name: targetCharacter!.name,
+        label: target.elite ? ELITES[target.elite].label : target.kind === 'tank' && target.bossVariant ? BOSSES[target.bossVariant].label : targetCharacter!.label,
         hint: this.revealed.get(target.challenge.id) ?? (target.challenge.kind === 'hint'
           || target.challenge.kind === 'translate' ? target.challenge.hint : ''),
         type: target.challenge.kind, length: target.challenge.word.answer.length,
@@ -828,7 +896,8 @@ export class GameEngine implements EnginePort {
         partOfSpeech: world.challenge.word.partOfSpeech, difficulty: world.challenge.word.difficulty,
         learningLevel: getWordLearningLevel(world.challenge.word), label: 'Thùng nổ' } : null,
       boss: boss ? { hp: boss.hp, maxHp: boss.maxHp, phase: boss.bossPhase, rage: boss.rage,
-        appearanceId: bossCharacter!.id, name: bossCharacter!.name, label: bossCharacter!.label } : null,
+        appearanceId: bossCharacter!.id, name: bossCharacter!.name, label: boss.bossVariant ? BOSSES[boss.bossVariant].label : bossCharacter!.label } : null,
+      upgrades: this.upgradeSnapshot(),
       inventory: { ...this.inventory }, freezeRemaining: Math.max(0, this.freezeUntil - this.clock),
       boostRemaining: Math.max(0, this.boostUntil - this.clock),
       vocabulary: this.vocabularyAvailability(),
@@ -838,10 +907,18 @@ export class GameEngine implements EnginePort {
       world: { nearby: this.nearbyWorld(), healingProgress: this.party.size ? Math.max(0, ...this.healingProgress.values())
         : this.worldObjects.find(object => object.kind === 'healing-zone' && object.progress > 0)?.progress ?? 0 },
       ...(this.actorId && this.party.has(this.actorId) ? { party: { selfId: this.actorId, players: [...this.players] } } : {}),
-      hero: { id: this.heroId, skillName: heroSkill.name, charge: this.heroCharge, threshold: heroSkill.threshold,
+      hero: { id: this.heroId, skillName: heroSkill.name, charge: this.heroCharge, threshold: this.skillThreshold(),
         activeRemaining: Math.max(0, this.heroActiveUntil - this.clock) },
       notice: this.clock < this.noticeUntil ? this.notice : '', summary: this.summary,
     };
+  }
+
+  private upgradeSnapshot(): NonNullable<Snapshot['upgrades']> {
+    const style = getHeroCombat(this.heroId).class === 'melee' ? 'melee' : 'ranged';
+    return { offer: this.upgradeOffer.map(id => ({ id, name: UPGRADES[id].name[style], description: UPGRADES[id].description[style] })),
+      owned: (Object.entries(this.upgrades) as [UpgradeId, number][]).filter(([, stacks]) => stacks > 0)
+        .map(([id, stacks]) => ({ id, name: UPGRADES[id].name[style], stacks })),
+      nextAt: upgradeMilestone(this.upgradePicks()) - this.upgradeWords };
   }
 
   drainEvents(): GameEvent[] { const events = this.events; this.events = []; return events; }
@@ -997,25 +1074,28 @@ export class GameEngine implements EnginePort {
     return challenge;
   }
 
-  private spawn(kind: EnemyKind, side: -1 | 1, x?: number, allowHigherLevels = true, role: EnemyRole = 'melee', formationId?: number): boolean {
+  private spawn(kind: EnemyKind, side: -1 | 1, x?: number, allowHigherLevels = true, role: EnemyRole = 'melee', formationId?: number, elite?: EliteKind): boolean {
     if (this.countSide(side) >= 3 || this.enemies.length >= MAX_ENEMIES) return false;
     let planned = this.allocateWords(kind === 'tank' ? 9 : kind === 'armored' ? 2 : 1, kind === 'tank' ? 7 : 1, allowHigherLevels);
     if (!planned && kind === 'armored') { kind = 'normal'; planned = this.allocateWords(1); }
     if (!planned) return false;
     const word = planned.shift()!;
     const hp = kind === 'tank' ? 9 : kind === 'armored' ? 2 : 1;
-    const speed = ENEMY_SPEED[kind];
+    const bossVariant = kind === 'tank' && this.arcade ? bossVariantFor(DISTRICTS.indexOf(getDistrictAt(this.playerX)), this.bossKills) : undefined;
+    const speed = elite === 'sprinter' ? 58 : elite === 'juggernaut' ? 9 : bossVariant === 'ravager' ? 11 : ENEMY_SPEED[kind];
     const spawnX = this.flankPosition(side, 720);
     const appearances = getEnemyCharacters(kind);
     const appearanceId = appearances[this.appearanceSequence[kind] % appearances.length].id;
     const enemy: Enemy = { id: ++this.enemySequence, kind, side, x: x ?? spawnX, speed,
       appearanceId, role: role === 'shield' && kind !== 'armored' ? 'melee' : role, formationId,
+      ...(elite ? { elite } : {}), ...(bossVariant ? { bossVariant } : {}),
       hp, maxHp: hp, challenge: this.challenge(word), state: 'alive', stunUntil: 0, immuneUntil: 0,
       attackUntil: 0, nextAttackAt: this.clock + (kind === 'tank' ? 8000 : 0), bossPhase: 1, rage: 0 };
     this.enemies.push(enemy);
     this.appearanceSequence[kind]++;
     this.reservations.set(enemy.id, planned);
     if (kind === 'tank') this.emit({ type: 'boss-warning', enemyId: enemy.id, x: enemy.x });
+    if (elite) this.inform(ELITES[elite].notice, 4000);
     return true;
   }
 
@@ -1039,6 +1119,9 @@ export class GameEngine implements EnginePort {
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     this.score += Math.round((100 + Math.min(10, this.combo) * 10) * (1 + this.momentum * .1));
     if (enemy.kind === 'tank') enemy.rage = Math.max(0, (enemy.rage ?? 0) - 8);
+    if (this.stacks('lifesteal') && this.hp > 0) this.hp = Math.min(this.playerMaxHp(), this.hp + 3 * this.stacks('lifesteal'));
+    this.upgradeWords++;
+    this.offerUpgradeIfDue();
   }
 
   private spawnFormation(preferredSide: -1 | 1): void {
@@ -1129,22 +1212,29 @@ export class GameEngine implements EnginePort {
       const enemy = this.enemies.find((entry) => entry.id === shot.enemyId && entry.challenge.id === shot.challengeId);
       if (!enemy) return;
       let appliedStun = 0;
-      if (shot.effective && enemy.kind !== 'tank') {
+      // A juggernaut ignores ordinary letters; only the word's closing strike moves it.
+      const unshaken = enemy.elite === 'juggernaut' && !shot.final;
+      if (shot.effective && enemy.kind !== 'tank' && !unshaken) {
         const previousBlock = Math.max(this.clock, enemy.stunUntil, this.freezeUntil, enemy.freezeUntil ?? 0);
         enemy.stunUntil = Math.max(enemy.stunUntil, this.clock + STUN_MS[enemy.kind]);
         enemy.immuneUntil = 0;
         appliedStun = STUN_MS[enemy.kind];
         this.holdAttack(enemy, Math.max(previousBlock, enemy.stunUntil) - previousBlock);
       }
+      if (shot.effective) this.applyHitUpgrades(enemy);
       if (shot.effective) this.emit({ type: 'hit', shotId: shot.shotId, challengeId: shot.challengeId,
         enemyId: enemy.id, x: enemy.x, glyph: shot.glyph, effective: true,
         duration: appliedStun, firedAt: shot.firedAt, impactAt: this.clock });
       if (!shot.final) return;
-      const damage = this.clock < this.boostUntil ? 2 : 1;
+      const clean = !enemy.challenge.mistakes && !enemy.challenge.assisted && this.stacks('clean-crit') > 0;
+      const damage = (this.clock < this.boostUntil ? 2 : 1) + (clean ? 1 : 0);
+      if (clean && enemy.hp > 1) this.inform('CHÍ MẠNG! Từ sạch phá giáp ngay.', 1400);
+      this.applyFinishUpgrades(enemy);
       // A boosted word may break two layers, but it may never skip the Boss Final Strike.
       enemy.hp = enemy.kind === 'tank' && enemy.hp > 1
         ? Math.max(1, enemy.hp - damage) : Math.max(0, enemy.hp - damage);
       if (!enemy.hp) { this.kill(enemy); return; }
+      if (enemy.elite === 'juggernaut') this.pushEnemies([enemy], 120);
       const previousPhase = enemy.bossPhase;
       if (enemy.kind === 'tank') enemy.bossPhase = enemy.hp > 6 ? 1 : enemy.hp > 3 ? 2 : 3;
       const final = enemy.kind === 'tank' && enemy.hp === 1;
@@ -1168,7 +1258,7 @@ export class GameEngine implements EnginePort {
       this.emit({ type: 'armor-break', enemyId: enemy.id, x: enemy.x });
       if (previousPhase !== enemy.bossPhase) {
         this.emit({ type: 'boss-phase', enemyId: enemy.id, x: enemy.x });
-        this.inform(`Tank chuyển phase ${enemy.bossPhase}! Quan sát đòn đập đất.`, 3500);
+        this.inform(`${(enemy.bossVariant ?? 'tank') === 'tank' ? 'Tank' : 'Boss'} chuyển phase ${enemy.bossPhase}! Quan sát đòn đập đất.`, 3500);
       }
       if (final) {
         this.finalUntil.set(enemy.id, this.clock + 16_000);
@@ -1176,8 +1266,29 @@ export class GameEngine implements EnginePort {
       }
   }
 
+  private applyHitUpgrades(enemy: Enemy): void {
+    if (this.stacks('frost') && enemy.kind !== 'tank') {
+      enemy.slowUntil = Math.max(enemy.slowUntil ?? 0, this.clock + 1500);
+      enemy.slowFactor = Math.min(enemy.slowFactor ?? 1, .65);
+    }
+    const pierce = this.stacks('pierce');
+    if (!pierce) return;
+    const nearby = this.enemies.filter(other => other.id !== enemy.id && other.kind !== 'tank' && other.state === 'alive'
+      && other.elite !== 'juggernaut' && Math.abs(other.x - enemy.x) <= 220)
+      .sort((a, b) => Math.abs(a.x - enemy.x) - Math.abs(b.x - enemy.x)).slice(0, pierce);
+    for (const other of nearby) this.blockEnemy(other, 'stun', 280);
+  }
+
+  private applyFinishUpgrades(enemy: Enemy): void {
+    const shock = this.stacks('shockwave');
+    if (!shock) return;
+    this.pushEnemies(this.enemies.filter(other => other.id !== enemy.id && other.kind !== 'tank'
+      && Math.abs(other.x - enemy.x) <= 200), 70 * shock);
+  }
+
   private updateBoss(enemy: Enemy, delta: number): void {
-    enemy.rage = Math.min(100, enemy.rage + delta * .0018);
+    const variant = enemy.bossVariant ?? 'tank';
+    enemy.rage = Math.min(100, enemy.rage + delta * (variant === 'furnace' ? .0027 : .0018));
     if (enemy.state === 'alive' && this.finalUntil.has(enemy.id) && this.clock >= this.finalUntil.get(enemy.id)!) {
       this.hurt(18, enemy);
       this.finalUntil.set(enemy.id, this.clock + 16_000);
@@ -1187,17 +1298,40 @@ export class GameEngine implements EnginePort {
     if (enemy.rage >= 100 && !enemy.attackUntil) enemy.nextAttackAt = Math.min(enemy.nextAttackAt, this.clock);
     if (this.clock < enemy.nextAttackAt) return;
     if (!enemy.attackUntil) {
-      enemy.attackKind = enemy.bossPhase >= 2 && (enemy.attackSequence ?? 0) % 2 === 1 ? 'charge' : 'slam';
+      const sequence = enemy.attackSequence ?? 0;
+      enemy.attackKind = variant === 'ravager' ? (enemy.bossPhase >= 2 && sequence % 3 === 2 ? 'slam' : 'charge')
+        : variant === 'brood' ? (sequence % 2 === 0 ? 'summon' : enemy.bossPhase >= 2 ? 'charge' : 'slam')
+          : variant === 'furnace' ? (sequence % 2 === 0 ? 'ranged' : 'slam')
+            : enemy.bossPhase >= 2 && sequence % 2 === 1 ? 'charge' : 'slam';
       enemy.attackSequence = (enemy.attackSequence ?? 0) + 1;
       enemy.attackStartX = enemy.x;
       enemy.attackTargetPlayerId = this.actorId ?? undefined;
-      enemy.attackTargetX = enemy.attackKind === 'charge' ? this.playerX : enemy.x;
+      enemy.attackTargetX = enemy.attackKind === 'charge' || enemy.attackKind === 'ranged' ? this.playerX : enemy.x;
       enemy.attackUntil = this.clock + (enemy.bossPhase === 3 ? 1100 : 1500);
       this.emit({ type: 'attack', enemyId: enemy.id, enemyKind: enemy.kind, x: enemy.x,
         attackKind: enemy.attackKind, targetX: enemy.attackTargetX, duration: enemy.attackUntil - this.clock,
-        radius: enemy.attackKind === 'charge' ? CHARGE_RADIUS : BOSS_SLAM_RANGE,
+        radius: enemy.attackKind === 'charge' ? CHARGE_RADIUS : enemy.attackKind === 'ranged' ? FURNACE_RADIUS : BOSS_SLAM_RANGE,
         ...(enemy.attackKind === 'charge' ? { laneFrom: enemy.x, laneTo: enemy.attackTargetX } : {}), bossPhase: enemy.bossPhase } satisfies AttackTelegraphEvent);
-      this.inform(enemy.attackKind === 'charge' ? 'Tank khóa đường lao — chạy khỏi vạch báo!' : 'Tank giơ tay — sắp đập đất!', 1500);
+      this.inform(enemy.attackKind === 'charge' ? variant === 'tank' ? 'Tank khóa đường lao — chạy khỏi vạch báo!' : 'Boss khóa đường lao — chạy khỏi vạch báo!'
+        : enemy.attackKind === 'summon' ? 'Mẹ Bầy gào gọi đàn — sắp có thêm zombie!'
+          : enemy.attackKind === 'ranged' ? 'Lò Thiêu nhắm lửa vào chỗ bạn — di chuyển ngay!' : variant === 'tank' ? 'Tank giơ tay — sắp đập đất!' : 'Boss giơ tay — sắp đập đất!', 1500);
+    } else if (this.clock >= enemy.attackUntil && (enemy.attackKind === 'summon' || enemy.attackKind === 'ranged')) {
+      let damage = 0;
+      const targetX = enemy.attackTargetX ?? this.playerX;
+      if (enemy.attackKind === 'summon' && enemy.state === 'alive') {
+        for (const offset of [-90, 90]) {
+          if (this.enemies.filter(other => other.kind !== 'tank').length >= 3) break;
+          this.spawn('normal', enemy.x + offset >= this.playerX ? 1 : -1, enemy.x + offset);
+        }
+      } else if (enemy.state === 'alive') {
+        damage = this.hurtArea(enemy.bossPhase === 3 ? 16 : 13, enemy, x => Math.abs(x - targetX) <= FURNACE_RADIUS);
+      }
+      this.emit({ type: 'attack-impact', enemyId: enemy.id, enemyKind: enemy.kind, attackKind: enemy.attackKind,
+        x: enemy.attackStartX ?? enemy.x, targetX, hit: damage > 0, damage,
+        radius: enemy.attackKind === 'ranged' ? FURNACE_RADIUS : 0, bossPhase: enemy.bossPhase } satisfies AttackImpactEvent);
+      enemy.attackUntil = 0;
+      enemy.rage = Math.max(0, enemy.rage - 30);
+      enemy.nextAttackAt = this.clock + (enemy.bossPhase === 3 ? 6000 : 8000);
     } else if (this.clock >= enemy.attackUntil) {
       const from = enemy.attackStartX ?? enemy.x;
       const targetX = enemy.attackTargetX ?? (enemy.attackKind === 'charge' ? this.playerX : enemy.x);
@@ -1222,7 +1356,7 @@ export class GameEngine implements EnginePort {
         radius: charge ? CHARGE_RADIUS : BOSS_SLAM_RANGE, bossPhase: enemy.bossPhase } satisfies AttackImpactEvent);
       enemy.attackUntil = 0;
       enemy.rage = Math.max(0, enemy.rage - 30);
-      enemy.nextAttackAt = this.clock + (enemy.bossPhase === 3 ? 7000 : 10_000);
+      enemy.nextAttackAt = this.clock + (variant === 'ravager' ? (enemy.bossPhase === 3 ? 5000 : 7000) : enemy.bossPhase === 3 ? 7000 : 10_000);
     }
   }
 
@@ -1245,10 +1379,15 @@ export class GameEngine implements EnginePort {
       if (this.hp > 0) this.hp = Math.min(this.playerMaxHp(), this.hp + 20);
       this.nextBoss = this.clock + 180_000;
       this.emit({ type: 'boss-defeat', enemyId: enemy.id, x: enemy.x });
-      this.inform('Tank đã bị hạ! +20 HP · +1000 điểm. Sinh tồn tiếp tục!', 6000);
+      this.inform(BOSSES[enemy.bossVariant ?? 'tank'].defeat, 6000);
     }
     const available = (['health', 'freeze', 'damage', 'shield'] as ItemKind[]).filter((item) => this.inventory[item] < 5);
-    if (available.length && this.rand() < lootChanceFor(enemy.challenge.word)) {
+    if (enemy.elite === 'splitter') {
+      const before = this.enemies.length;
+      for (const offset of [-55, 55]) this.spawn('runner', enemy.x + offset >= this.playerX ? 1 : -1, enemy.x + offset);
+      if (this.enemies.length > before) this.inform('Phân bào tách đôi! Hai zombie chạy nhanh lao tới.', 2200);
+    }
+    if (available.length && this.rand() < lootChanceFor(enemy.challenge.word) + this.stacks('scavenger') * .12) {
       const item = available[Math.floor(this.rand() * available.length)];
       this.inventory[item]++;
       this.emit({ type: 'pickup', item, enemyId: enemy.id, x: enemy.x });
