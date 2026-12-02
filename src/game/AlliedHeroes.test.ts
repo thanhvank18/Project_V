@@ -28,7 +28,7 @@ function harness() {
   } };
   return { effects: new AlliedHeroes(scene as unknown as Phaser.Scene, { add: () => undefined } as unknown as Phaser.GameObjects.Container), sprites, labels, nodes };
 }
-const players = (): PartyPlayer[] => [{ id: 'self', heroId: 'soldier', x: 600, hp: 100, targetId: null }, { id: 'peer', name: 'Bạn B', heroId: 'wizard', x: 900, hp: 80, targetId: 3 }];
+const players = (): PartyPlayer[] => [{ id: 'self', heroId: 'soldier', x: 600, y: 700, hp: 100, targetId: null }, { id: 'peer', name: 'Bạn B', heroId: 'wizard', x: 900, y: 700, hp: 80, targetId: 3 }];
 
 describe('allied native actors', () => {
   it('repaints label color only when party order changes while keeping health text current', () => {

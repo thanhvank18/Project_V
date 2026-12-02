@@ -5,7 +5,7 @@ export type EnemyRole = 'melee' | 'shield' | 'ranged' | 'summoner';
 export type AttackKind = 'melee' | 'slam' | 'charge' | 'ranged' | 'summon';
 export type WorldObjectKind = 'barrel' | 'gate' | 'healing-zone';
 export interface WorldObject {
-  id: number; kind: WorldObjectKind; x: number; radius: number;
+  id: number; kind: WorldObjectKind; x: number; y: number; radius: number;
   state: 'idle' | 'active' | 'used' | 'open' | 'closed';
   charges: number; progress: number; challenge?: Challenge; resolving?: boolean;
 }
@@ -36,12 +36,12 @@ export interface Challenge {
   credited: Set<number>; mistakes: number; assisted: boolean;
 }
 export interface Enemy {
-  id: number; kind: EnemyKind; x: number; side: -1 | 1; speed: number;
+  id: number; kind: EnemyKind; x: number; y: number; side: -1 | 1; speed: number;
   /** Cosmetic identity; optional for legacy fixtures and snapshots. */
   appearanceId?: string;
   role?: EnemyRole; formationId?: number;
   summons?: number; attackSequence?: number;
-  attackKind?: AttackKind; attackTargetX?: number; attackStartX?: number;
+  attackKind?: AttackKind; attackTargetX?: number; attackStartX?: number; attackTargetY?: number; attackStartY?: number;
   attackTargetPlayerId?: string;
   freezeUntil?: number; slowUntil?: number; slowFactor?: number;
   hp: number; maxHp: number; challenge: Challenge;
@@ -64,9 +64,9 @@ export interface Progress {
   seenWords?: Record<string, number>;
 }
 export interface PartyMember { id: string; name?: string; heroId: string }
-export interface PartyPlayer extends PartyMember { x: number; hp: number; maxHp?: number; targetId: number | null; connected?: boolean }
+export interface PartyPlayer extends PartyMember { x: number; y: number; hp: number; maxHp?: number; targetId: number | null; connected?: boolean }
 export interface Snapshot {
-  phase: Phase; hp: number; playerX: number; score: number; combo: number; bestCombo: number;
+  phase: Phase; hp: number; playerX: number; playerY: number; score: number; combo: number; bestCombo: number;
   maxHp?: number;
   combat?: { class: 'melee' | 'ranged'; range: number; inRange: boolean; approaching: boolean; queued: number };
   kills: number; words: number; elapsed: number; input: string; locked: boolean;
@@ -89,15 +89,15 @@ export interface Snapshot {
 }
 export interface GameEvent {
   type: 'shot' | 'jam' | 'hit' | 'enemy-death' | 'armor-break' | 'player-hurt' | 'boss-warning' | 'boss-phase' | 'boss-defeat' | 'game-over' | 'vocabulary-complete' | 'pickup' | 'attack' | 'attack-impact' | 'hero-skill' | 'world-interact' | 'world-hit' | 'world-explosion' | 'formation' | 'momentum';
-  enemyId?: number; x?: number; glyph?: string; duration?: number; effective?: boolean;
+  enemyId?: number; x?: number; y?: number; glyph?: string; duration?: number; effective?: boolean;
   shotId?: number; challengeId?: number; firedAt?: number; impactAt?: number; item?: ItemKind;
-  enemyKind?: EnemyKind; bossPhase?: number; targetX?: number; sourceX?: number;
+  enemyKind?: EnemyKind; bossPhase?: number; targetX?: number; sourceX?: number; targetY?: number; sourceY?: number;
   hit?: boolean; damage?: number; radius?: number;
-  attackKind?: AttackKind; laneFrom?: number; laneTo?: number; role?: EnemyRole; formationId?: number;
+  attackKind?: AttackKind; laneFrom?: number; laneTo?: number; laneFromY?: number; laneToY?: number; role?: EnemyRole; formationId?: number;
   worldObjectId?: number; worldKind?: WorldObjectKind; state?: WorldObject['state'];
   playerId?: string;
   heroId?: string; skillId?: string; visualKind?: HeroSkillVisualKind;
-  targets?: { enemyId: number; x: number }[]; value?: number; skillPhase?: 'activate' | 'block';
+  targets?: { enemyId: number; x: number; y?: number }[]; value?: number; skillPhase?: 'activate' | 'block';
 }
 /** Actual attack resolution, never a request for the renderer to apply damage. */
 export interface AttackImpactEvent extends GameEvent {
@@ -113,10 +113,10 @@ export interface AttackTelegraphEvent extends GameEvent {
 export interface HeroSkillEvent extends GameEvent {
   type: 'hero-skill'; heroId: string; skillId: string; visualKind: HeroSkillVisualKind;
   x: number; targetX: number; radius: number; duration: number;
-  targets: { enemyId: number; x: number }[]; skillPhase: 'activate' | 'block';
+  targets: { enemyId: number; x: number; y?: number }[]; skillPhase: 'activate' | 'block';
 }
 export interface EnginePort {
-  clock: number; playerX: number; enemies: Enemy[]; targetId: number | null;
+  clock: number; playerX: number; playerY?: number; enemies: Enemy[]; targetId: number | null;
   worldObjects?: WorldObject[];
   interactWorld?(): void;
   readonly players?: readonly PartyPlayer[];
@@ -127,7 +127,8 @@ export interface EnginePort {
   setPartyConnected?(playerId: string, connected: boolean): void;
   start(mode?: 'survival' | 'boss'): void;
   setHero(id?: string): void;
-  setMovement(direction: -1 | 0 | 1): void;
+  /** Horizontal and depth directions; the engine normalizes diagonals. */
+  setMovement(direction: -1 | 0 | 1, vertical?: -1 | 0 | 1): void;
   cancelApproach?(): void;
   step(deltaMs: number): void;
   typeKey(key: string): void;

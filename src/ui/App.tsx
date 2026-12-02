@@ -61,6 +61,8 @@ function Modal({ title, onClose, children, className = '' }: { title: string; on
   </dialog>;
 }
 
+const MOVEMENT_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+
 export function App({ initialProgress, wordBank = WORDS, customDeck, customPlayerName, onCreateMode, onDeckExpired }: { initialProgress: Progress; wordBank?: readonly Word[]; customDeck?: CustomDeck; customPlayerName?: string; onCreateMode?: () => void; onDeckExpired?: () => void }) {
   const { t, language, locale, setLanguage } = useLanguage();
   const [seenWords, setSeenWords] = useState(() => new Set([...Object.keys(initialProgress.seenWords ?? {}), ...Object.keys(initialProgress.words)]));
@@ -180,16 +182,25 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
     setFavorites(next);
     if (!customDeck) setFavoriteWarning(saveWordFavorites(next) ? '' : 'Yêu thích chỉ được giữ trong phiên này vì trình duyệt chưa lưu được.');
   }, [favorites, customDeck]);
+  /** Arrow keys combine into one of eight directions; the most recent key wins on each axis. */
+  const applyMovement = () => {
+    const held = [...movementKeys.current];
+    const latest = (a: string, b: string) => held.lastIndexOf(a) > held.lastIndexOf(b) ? a : held.lastIndexOf(b) > held.lastIndexOf(a) ? b : '';
+    const horizontal = latest('ArrowLeft', 'ArrowRight');
+    const vertical = latest('ArrowUp', 'ArrowDown');
+    engine.setMovement(horizontal === 'ArrowLeft' ? -1 : horizontal === 'ArrowRight' ? 1 : 0,
+      vertical === 'ArrowUp' ? -1 : vertical === 'ArrowDown' ? 1 : 0);
+  };
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (panel) return;
     const current = engine.snapshot();
     if (current.phase !== 'playing') return;
     if (current.hp <= 0 && event.key !== 'Escape') { event.preventDefault(); return; }
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    if (MOVEMENT_KEYS.has(event.key)) {
       event.preventDefault();
       if (!event.repeat) {
         movementKeys.current.add(event.key);
-        engine.setMovement(event.key === 'ArrowLeft' ? -1 : 1);
+        applyMovement();
       }
       return;
     }
@@ -201,12 +212,11 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
     if (/^[a-z]$/i.test(event.key) || event.key === 'Backspace') { event.preventDefault(); engine.typeKey(event.key); setSnapshot(engine.snapshot()); }
   };
   const onKeyUp = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (!MOVEMENT_KEYS.has(event.key)) return;
     if (panel || engine.snapshot().phase !== 'playing') return;
     event.preventDefault();
     movementKeys.current.delete(event.key);
-    const remaining = [...movementKeys.current].at(-1);
-    engine.setMovement(remaining === 'ArrowLeft' ? -1 : remaining === 'ArrowRight' ? 1 : 0);
+    applyMovement();
   };
   const toggleFullscreen = async () => {
     try { if (document.fullscreenElement) await document.exitFullscreen(); else await stage.current?.requestFullscreen(); }

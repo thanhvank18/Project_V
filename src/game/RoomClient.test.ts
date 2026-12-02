@@ -134,19 +134,19 @@ describe('room client transitions through the public transport', () => {
     socket.receive({ type: 'session', token: 'test-resume-token', nextSeq: 0 });
     socket.receive({ type: 'room', room: { status: 'playing', pin: '123456', selfId: 'self', hostId: 'self', players: members, error: '' } });
     const snapshot: Snapshot = { ...port.snapshot(), phase: 'playing', elapsed: 1000, hp: 64,
-      party: { selfId: 'self', players: members.map((member, index) => ({ ...member, x: 600 + index * 80, hp: index ? 100 : 64, targetId: null })) } };
+      party: { selfId: 'self', players: members.map((member, index) => ({ ...member, x: 600 + index * 80, y: 700, hp: index ? 100 : 64, targetId: null })) } };
     socket.receive({ type: 'frame', clock: 1000, snapshot, enemies: [], worldObjects: [], events: [] });
     return snapshot;
   }
 
   const enemyAt = (id: number, x: number): Enemy => ({
-    id, x, kind: 'normal', side: -1, speed: 40, hp: 3, maxHp: 3, state: 'alive',
+    id, x, y: 700, kind: 'normal', side: -1, speed: 40, hp: 3, maxHp: 3, state: 'alive',
     stunUntil: 0, immuneUntil: 0, attackUntil: 0, nextAttackAt: 0, bossPhase: 0, rage: 0,
     challenge: { id, word: WORDS[0], kind: 'translate', prompt: 'test', hint: '', credited: new Set([0]), mistakes: 0, assisted: false },
   });
   function positions(socket: StubSocket, port: RoomClient, clock: number, x: number, enemies: Enemy[] = [], overrides: Partial<Snapshot> = {}) {
     const snapshot: Snapshot = { ...port.snapshot(), phase: 'playing', elapsed: clock, playerX: x,
-      party: { selfId: 'self', players: members.map((member, index) => ({ ...member, x: x + index * 80, hp: 100, targetId: null })) },
+      party: { selfId: 'self', players: members.map((member, index) => ({ ...member, x: x + index * 80, y: 700, hp: 100, targetId: null })) },
       ...overrides };
     socket.receive({ type: 'frame', clock, snapshot, enemies, worldObjects: [], events: [] });
     return snapshot;
@@ -191,7 +191,7 @@ describe('room client transitions through the public transport', () => {
     const port = client(); port.connect(); const socket = StubSocket.instances[0]; socket.open(); acknowledge(socket, port);
     positions(socket, port, 1000, 600, [enemyAt(1, 950)]);
     positions(socket, port, 1050, 630, [{ ...enemyAt(1, 920), state: 'resolving', hp: 0 }, enemyAt(2, 1100)],
-      { hp: 0, party: { selfId: 'self', players: [{ ...members[0], x: 630, hp: 0, targetId: null }] } });
+      { hp: 0, party: { selfId: 'self', players: [{ ...members[0], x: 630, y: 700, hp: 0, targetId: null }] } });
     expect(port.playerX).toBe(630); expect(port.snapshot().party!.players[0].x).toBe(630);
     expect(port.enemies.map(enemy => enemy.x)).toEqual([920, 1100]);
     positions(socket, port, 1100, 630, [enemyAt(2, 1090)]);
@@ -288,7 +288,7 @@ describe('room client transitions through the public transport', () => {
     const snapshot = acknowledge(socket, port);
     port.setMovement(1); port.pause();
     expect(socket.sent.slice(-2).map(message => message.command)).toEqual([
-      { kind: 'move', direction: 0 }, { kind: 'cancel-approach' },
+      { kind: 'move', direction: 0, vertical: 0 }, { kind: 'cancel-approach' },
     ]);
     expect(port.snapshot()).toMatchObject({ phase: 'paused', hp: 64, party: snapshot.party });
     const sent = socket.sent.length;
