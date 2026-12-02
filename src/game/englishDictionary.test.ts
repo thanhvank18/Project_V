@@ -89,7 +89,7 @@ describe('reviewed bilingual vocabulary', () => {
     expect(words.every(word => !('translationHint' in word))).toBe(true);
   });
   it('keeps grammatical forms out of combat when their lemma carries the same clue', () => {
-    const entry = (answer: string, meaning: string, learningLevel: number, partOfSpeech: Word['partOfSpeech'] = 'verb'): Word =>
+    const entry = (answer: string, meaning: string, learningLevel: Word['learningLevel'], partOfSpeech: Word['partOfSpeech'] = 'verb'): Word =>
       ({ id: `csv-${answer}`, answer, meaning, category: 'CSV', partOfSpeech, difficulty: 1, learningLevel });
     const words = [entry('work', 'làm việc', 1), entry('working', 'đang làm việc (dạng -ing của work)', 1),
       entry('tell', 'nói, nói với', 1), entry('told', 'nói, nói với', 1), entry('child', 'đứa trẻ', 1, 'noun'),
