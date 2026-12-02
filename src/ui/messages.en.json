@@ -646,5 +646,15 @@
   "Pháp sư gọi hồn cổ thức giấc! Bước ra khỏi vòng tím và gõ từ dài để phá kết giới.": "The Ancient Necromancer wakes! Step out of the purple circles and type long words to break its ward.",
   "Pháp sư gọi hồn đánh dấu mặt đất — bước ra khỏi vòng tím!": "The Necromancer marks the ground — step out of the purple circles!",
   "Pháp sư gọi hồn gọi thêm xác sống! Vòng phép nhiều hơn.": "The Necromancer raises more dead! More circles now.",
-  "Pháp sư gọi hồn cổ đã bị hạ! +20 HP · +1000 điểm. Sinh tồn tiếp tục!": "The Ancient Necromancer has fallen! +20 HP · +1000 points. Keep surviving!"
+  "Pháp sư gọi hồn cổ đã bị hạ! +20 HP · +1000 điểm. Sinh tồn tiếp tục!": "The Ancient Necromancer has fallen! +20 HP · +1000 points. Keep surviving!",
+  "Gõ trọn từ tiếng Anh. ↑↓←→ để đi mọi hướng, Tab để chọn mục tiêu.": "Type the full English word. ↑↓←→ to walk any direction, Tab to select a target.",
+  " để đi 8 hướng trên mặt đất và ngắt tự áp sát; giữ hai phím để đi chéo. Có thể chạy xuyên qua quái thường để thoát vây, nhưng vẫn trúng đòn của chúng. Boss chặn đường; phải đi vòng quanh.": " to walk in 8 directions and cancel auto-approach; hold two keys to go diagonally. You can run through normal monsters to escape, but their hits still land. Bosses block your path; walk around them.",
+  "Bản đồ và menu": "Map and menu",
+  "Bản đồ tròn góc phải cho thấy quái (đỏ), thùng nổ, trạm hồi phục và cổng quanh bạn. Đi đến cuối đường để vào Nghĩa trang cổ và đánh thức Boss Pháp sư gọi hồn. ": "The round map at the top right shows monsters (red), barrels, healing stations and gates around you. Walk to the end of the road to enter the Old cemetery and wake the Necromancer Boss. ",
+  " hướng dẫn · ": " help · ",
+  " từ đã gặp · ": " words met · ",
+  " thành tựu.": " achievements.",
+  "Cấp độ và thành tựu": "Levels and achievements",
+  "Khám phá: {0} →": "Explore: {0} →",
+  "VÒNG PHÉP · BƯỚC RA NGOÀI": "SOUL BURST · STEP OUT"
 }

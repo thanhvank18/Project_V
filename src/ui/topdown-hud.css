@@ -105,3 +105,4 @@
 .run-reward p { font-size: 12px !important; margin-top: 6px; }
 .run-reward ul { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 4px; }
 .run-reward li { display: flex; align-items: center; gap: 6px; color: #ffd98a; font-size: 12px; }
+.objective-explore { display: block; margin-top: .35cqw; font-size: clamp(8px, .68cqw, 11px); color: #b9cdc6; }

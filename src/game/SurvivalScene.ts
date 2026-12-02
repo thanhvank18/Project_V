@@ -90,6 +90,8 @@ export { GROUND_TOP, groundRow };
 const GROUND = groundRow(700);
 /** Screen row the camera keeps the hero on. */
 const HERO_SCREEN_ROW = 350;
+/** Screen row where the typing dock begins; bodies below it are hidden from view. */
+const DOCK_TOP = 540;
 const FONT = '"Be Vietnam Pro", Arial, sans-serif';
 const LABEL_PANEL_KEY = 'fantasy-label-panel';
 const KIND_COLORS = { normal: 0x94bd97, runner: 0xf8b86b, armored: 0xa5b1dc, tank: 0xff9f7b };
@@ -601,8 +603,10 @@ export class SurvivalScene extends Phaser.Scene {
           .setPosition(Phaser.Math.Clamp(this.screenX(enemy.attackTargetX ?? enemy.x), 160, 1120), this.screenY(groundRow(enemy.attackTargetY ?? enemy.y)) + 46);
       }
       if (!onscreen && !target) continue;
-      if (!onscreen && target) {
-        const left = screenEnemyX < 0, right = screenEnemyX > 1280, up = screenEnemyY < 0;
+      // A body whose upper half sits under the typing dock counts as off-screen for the pointer.
+      const hiddenByDock = screenEnemyY - height / 2 > DOCK_TOP;
+      if ((!onscreen || hiddenByDock) && target) {
+        const left = screenEnemyX < 0, right = screenEnemyX > 1280, up = screenEnemyY < DOCK_TOP / 2;
         const arrow = left ? this.text('← Mục tiêu ở bên trái', '← Target to the left') : right ? this.text('Mục tiêu ở bên phải →', 'Target to the right →')
           : up ? this.text('↑ Mục tiêu ở phía trên', '↑ Target above') : this.text('↓ Mục tiêu ở phía dưới', '↓ Target below');
         this.offscreenTarget.setVisible(true).setPosition(left ? 151 : right ? 1129 : Phaser.Math.Clamp(screenEnemyX, 151, 1129), left || right ? 382 : up ? 150 : 560).setText(arrow);

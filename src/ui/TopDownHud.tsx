@@ -101,6 +101,7 @@ export function TimeOfDayBadge({ engine, elapsed, reducedMotion }: { engine: Eng
 export function ZoneObjective({ snapshot }: { snapshot: Snapshot }) {
   const { t } = useLanguage();
   const district = getDistrictAt(snapshot.playerX);
+  const next = DISTRICTS[DISTRICTS.indexOf(district) + 1];
   const boss = snapshot.boss;
   const learning = snapshot.learning;
   const maxed = learning.nextLevelAt === null;
@@ -115,6 +116,7 @@ export function ZoneObjective({ snapshot }: { snapshot: Snapshot }) {
       <strong><Sparkles size={13} /> {title}</strong>
       <p>{detail}</p>
       <div className="objective-steps" aria-hidden="true">{Array.from({ length: segments }, (_, index) => <i key={index} className={index < filled ? 'done' : ''} />)}<span>{count}</span></div>
+      {next && !boss && <small className="objective-explore">{t('Khám phá: {0} →', [t(next.name)])}</small>}
     </div>
   </div>;
 }

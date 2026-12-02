@@ -19,7 +19,8 @@ export const PLAYER_SPEED = 160;
 export const PLAYER_BOUNDS = { min: 240, max: WORLD_WIDTH - 240 };
 export const PLAYER_DEPTH_BOUNDS = { min: 140, max: WORLD_DEPTH - 140 };
 /** Deterministic depth offsets for arriving enemies so waves approach from varied angles without consuming RNG. */
-const SPAWN_DEPTH_OFFSETS = [0, -260, 220, -140, 320, -380, 120] as const;
+// Nearer rows (positive offsets) sit under the typing dock sooner, so they stay shallower than far ones.
+const SPAWN_DEPTH_OFFSETS = [0, -260, 180, -140, 220, -380, 120] as const;
 /** A shield covers bodies farther away within this half-angle as seen from the player. */
 export const SHIELD_HALF_ANGLE = 35;
 const SHIELD_COS = Math.cos(SHIELD_HALF_ANGLE * Math.PI / 180);
@@ -356,7 +357,7 @@ export class GameEngine implements EnginePort {
     else this.selectUrgent();
     this.inform(bossSpawned ? 'Tập Boss dùng 9 từ dài; có thể cao hơn bậc hiện tại. Hoàn thành từ để phá giáp!'
       : mode === 'boss' ? 'Chưa đủ 9 từ dài mới cho Tank. Tiếp tục với zombie thường.'
-        : 'Gõ trọn từ tiếng Anh. Tab để chọn mục tiêu.', 5500);
+        : 'Gõ trọn từ tiếng Anh. ↑↓←→ để đi mọi hướng, Tab để chọn mục tiêu.', 5500);
     this.checkVocabularyComplete();
   }
 

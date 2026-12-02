@@ -4029,9 +4029,24 @@ function createChallenge(word, kind, id, rng = Math.random) {
 }
 
 // src/game/worldLayout.ts
-var WORLD_WIDTH = 6400;
+var WORLD_WIDTH = 7680;
 var VIEW_WIDTH = 1280;
+var WORLD_DEPTH = 1400;
+var DEPTH_SCALE = 0.6;
+var VIEW_HEIGHT = 720;
+var VIEW_DEPTH = VIEW_HEIGHT / DEPTH_SCALE;
+var GROUND_TOP = 70;
+var groundRow = (y) => GROUND_TOP + y * DEPTH_SCALE;
+var WORLD_PIXEL_HEIGHT = groundRow(WORLD_DEPTH) + 110;
+var CEMETERY_START = 6400;
 var cameraTarget = (playerX) => Math.max(0, Math.min(WORLD_WIDTH - VIEW_WIDTH, playerX - VIEW_WIDTH / 2));
+var cameraTargetY = (playerY) => Math.max(0, Math.min(WORLD_DEPTH - VIEW_DEPTH, playerY - VIEW_DEPTH / 2));
+var distance2D = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+function distanceToSegment(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, lengthSq = dx * dx + dy * dy;
+  const t = lengthSq ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSq)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
 
 // src/game/learningProgression.ts
 var MAX_LEARNING_LEVEL = 10;
@@ -8720,6 +8735,16 @@ var enemyPools = {
   armored: ENEMY_CHARACTERS.filter((character) => character.enemyKind === "armored"),
   tank: ENEMY_CHARACTERS.filter((character) => character.enemyKind === "tank")
 };
+var LICH_ID = "lich";
+var necromancer = byId.get("necromancer");
+var LICH_CHARACTER = necromancer && {
+  ...necromancer,
+  id: LICH_ID,
+  name: "Ancient Necromancer",
+  label: "Ph\xE1p s\u01B0 g\u1ECDi h\u1ED3n c\u1ED5",
+  enemyKind: "tank",
+  displayScale: necromancer.displayScale * 2.1
+};
 function getHeroCharacter(id) {
   const character = id ? byId.get(id) : void 0;
   return character?.faction === "hero" ? character : defaultHero;
@@ -8728,6 +8753,7 @@ function getEnemyCharacters(kind) {
   return enemyPools[kind];
 }
 function getEnemyCharacter(id, kind) {
+  if (id === LICH_ID && LICH_CHARACTER && (!kind || kind === "tank")) return LICH_CHARACTER;
   const character = id ? byId.get(id) : void 0;
   if (character?.faction === "enemy" && (!kind || character.enemyKind === kind)) return character;
   return enemyPools[kind ?? "normal"][0];
@@ -8858,12 +8884,12 @@ var HEAL_DWELL_MS = 2e3;
 var MOMENTUM_LIFETIME = 15e3;
 function createWorldObjects() {
   return [
-    ...[1050, 2330, 3610, 4890, 5900].map((x, index) => ({ id: index + 1, kind: "barrel", x, radius: BARREL_RADIUS, state: "idle", charges: 1, progress: 0 })),
-    ...[1550, 3450, 5350].map((x, index) => ({ id: index + 11, kind: "gate", x, radius: 100, state: "open", charges: 0, progress: 0 })),
-    ...[2050, 4200].map((x, index) => ({ id: index + 21, kind: "healing-zone", x, radius: 90, state: "active", charges: 3, progress: 0 }))
+    ...[[1050, 520], [2330, 900], [3610, 560], [4890, 860], [5900, 640], [7250, 520]].map(([x, y], index) => ({ id: index + 1, kind: "barrel", x, y, radius: BARREL_RADIUS, state: "idle", charges: 1, progress: 0 })),
+    // Gates are fences across the full depth of the road at their x.
+    ...[1550, 3450, 5350, 6560].map((x, index) => ({ id: index + 11, kind: "gate", x, y: WORLD_DEPTH / 2, radius: 100, state: "open", charges: 0, progress: 0 })),
+    ...[[2050, 760], [4200, 640], [6950, 980]].map(([x, y], index) => ({ id: index + 21, kind: "healing-zone", x, y, radius: 90, state: "active", charges: 3, progress: 0 }))
   ];
 }
-var insideLane = (x, from, to, radius) => x >= Math.min(from, to) - radius && x <= Math.max(from, to) + radius;
 function clipAtGate(from, to, objects) {
   let result = to;
   for (const object2 of objects) {
@@ -8876,6 +8902,7 @@ function clipAtGate(from, to, objects) {
 function shieldsFollowers(enemy) {
   return enemy.kind === "tank" || enemy.role === "shield" && enemy.hp > 1;
 }
+var objectDistance = (object2, x, y) => object2.kind === "gate" ? Math.abs(object2.x - x) : distance2D(object2.x, object2.y, x, y);
 
 // src/game/heroCombat.ts
 var MELEE = /* @__PURE__ */ new Set(["armored-axeman", "knight", "knight-templar", "lancer", "swordsman"]);
@@ -8890,12 +8917,14 @@ function attackReach(heroId, targetKind) {
 var MELEE_LETTER_INTERVAL = 70;
 
 // src/game/partyState.ts
-function createActorState(heroId, x) {
+function createActorState(heroId, x, y) {
   return {
     playerX: x,
+    playerY: y,
     targetId: null,
     hp: getHeroCombat(heroId).maxHp,
     movement: 0,
+    movementY: 0,
     input: "",
     jamUntil: 0,
     boostUntil: 0,
@@ -8908,6 +8937,7 @@ function createActorState(heroId, x) {
     lastMovedAt: 0,
     dashUntil: 0,
     wardX: x,
+    wardY: y,
     inventory: { health: 1, freeze: 1, damage: 1, shield: 1 },
     momentum: 0,
     momentumStreak: 0,
@@ -8923,15 +8953,28 @@ function createActorState(heroId, x) {
 
 // src/game/engine.ts
 var PLAYER_X = 640;
+var PLAYER_Y = 700;
 var PLAYER_SPEED = 160;
 var PLAYER_BOUNDS = { min: 240, max: WORLD_WIDTH - 240 };
+var PLAYER_DEPTH_BOUNDS = { min: 140, max: WORLD_DEPTH - 140 };
+var SPAWN_DEPTH_OFFSETS = [0, -260, 180, -140, 220, -380, 120];
+var SHIELD_HALF_ANGLE = 35;
+var SHIELD_COS = Math.cos(SHIELD_HALF_ANGLE * Math.PI / 180);
 var BOSS_SLAM_RANGE = 300;
+var LICH_RANGE = 430;
+var LICH_BURST_RADIUS = 110;
 var JAM_MS = 300;
 var STUN_MS = { normal: 300, runner: 300, armored: 300, tank: 0 };
 var ENEMY_SPEED = { normal: 14, runner: 33, armored: 10, tank: 7 };
 var KINDS = ["scramble", "missing", "translate", "hint"];
-function canTargetEnemy(enemies, candidate, playerX = PLAYER_X) {
-  return candidate.state === "alive" && !enemies.some((enemy) => shieldsFollowers(enemy) && enemy.id !== candidate.id && Math.sign(enemy.x - playerX) === Math.sign(candidate.x - playerX) && Math.abs(enemy.x - playerX) < Math.abs(candidate.x - playerX));
+function shieldsFrom(blocker, candidate, playerX, playerY) {
+  const bx = blocker.x - playerX, by = blocker.y - playerY, cx = candidate.x - playerX, cy = candidate.y - playerY;
+  const near = Math.hypot(bx, by), far = Math.hypot(cx, cy);
+  if (near <= 1e-6 || near >= far) return false;
+  return (bx * cx + by * cy) / (near * far) >= SHIELD_COS;
+}
+function canTargetEnemy(enemies, candidate, playerX = PLAYER_X, playerY = PLAYER_Y) {
+  return candidate.state === "alive" && !enemies.some((enemy) => shieldsFollowers(enemy) && enemy.id !== candidate.id && shieldsFrom(enemy, candidate, playerX, playerY));
 }
 var GameEngine = class {
   constructor(random = Math.random, progress, onWordSeen, bank = WORDS, options = {}) {
@@ -8946,11 +8989,13 @@ var GameEngine = class {
   onWordSeen;
   clock = 0;
   playerX = PLAYER_X;
+  playerY = PLAYER_Y;
   enemies = [];
   targetId = null;
   worldObjects = [];
   phase = "menu";
   movement = 0;
+  movementY = 0;
   hp = 100;
   damageMode;
   score = 0;
@@ -8971,6 +9016,9 @@ var GameEngine = class {
   heroWardUntil = 0;
   nextSpawn = 0;
   nextBoss = 9e4;
+  /** The Lich wakes once per run, the first time the hero reaches the cemetery. */
+  lichDone = false;
+  nextLichAt = 0;
   inventory = { health: 1, freeze: 1, damage: 1, shield: 1 };
   notice = "";
   noticeUntil = 0;
@@ -9001,6 +9049,7 @@ var GameEngine = class {
   lastMovedAt = 0;
   dashUntil = 0;
   wardX = PLAYER_X;
+  wardY = PLAYER_Y;
   nextFormationAt = 12e3;
   formationSequence = 0;
   party = /* @__PURE__ */ new Map();
@@ -9017,9 +9066,11 @@ var GameEngine = class {
   captureActor() {
     return {
       playerX: this.playerX,
+      playerY: this.playerY,
       targetId: this.targetId,
       hp: this.hp,
       movement: this.movement,
+      movementY: this.movementY,
       input: this.input,
       jamUntil: this.jamUntil,
       boostUntil: this.boostUntil,
@@ -9032,6 +9083,7 @@ var GameEngine = class {
       lastMovedAt: this.lastMovedAt,
       dashUntil: this.dashUntil,
       wardX: this.wardX,
+      wardY: this.wardY,
       inventory: this.inventory,
       momentum: this.momentum,
       momentumStreak: this.momentumStreak,
@@ -9071,6 +9123,7 @@ var GameEngine = class {
       ...actor.member,
       connected: actor.connected,
       x: actor.state.playerX,
+      y: actor.state.playerY,
       hp: actor.state.hp,
       maxHp: this.playerMaxHp(actor.member.heroId),
       targetId: actor.state.targetId
@@ -9087,7 +9140,7 @@ var GameEngine = class {
     members.forEach((member, index) => this.party.set(member.id, {
       member: { ...member },
       connected: true,
-      state: this.newActor(member.heroId, PLAYER_X + (index - (members.length - 1) / 2) * 72)
+      state: this.newActor(member.heroId, PLAYER_X + (index - (members.length - 1) / 2) * 72, PLAYER_Y)
     }));
     this.actorId = members[0].id;
     Object.assign(this, this.party.get(this.actorId).state);
@@ -9112,7 +9165,7 @@ var GameEngine = class {
     if (!actor) return;
     this.asActor(playerId, () => {
       actor.connected = connected;
-      this.movement = 0;
+      this.movement = this.movementY = 0;
       this.input = "";
       this.chooseTarget(null);
       this.healingProgress.clear();
@@ -9158,21 +9211,25 @@ var GameEngine = class {
     const locked = living.find((player) => player.id === enemy.attackTargetPlayerId);
     if (enemy.attackUntil && locked) return locked.id;
     if (enemy.attackUntil && enemy.attackTargetPlayerId && !locked) enemy.attackUntil = 0;
-    return living.sort((a, b) => Math.abs(a.x - enemy.x) - Math.abs(b.x - enemy.x))[0]?.id;
+    return living.sort((a, b) => distance2D(a.x, a.y, enemy.x, enemy.y) - distance2D(b.x, b.y, enemy.x, enemy.y))[0]?.id;
   }
   hurtArea(amount, enemy, inside) {
-    if (!this.party.size) return inside(this.playerX) ? this.hurt(amount, enemy) : 0;
+    if (!this.party.size) return inside(this.playerX, this.playerY) ? this.hurt(amount, enemy) : 0;
     let damage = 0;
     this.forLivingActors(() => {
-      if (inside(this.playerX)) damage += this.hurt(amount, enemy);
+      if (inside(this.playerX, this.playerY)) damage += this.hurt(amount, enemy);
     });
     return damage;
   }
   playerMaxHp(heroId = this.heroId) {
     return this.damageMode === "one-hit" ? 1 : getHeroCombat(heroId).maxHp;
   }
-  newActor(heroId, x) {
-    return { ...createActorState(heroId, x), hp: this.playerMaxHp(heroId) };
+  newActor(heroId, x, y = PLAYER_Y) {
+    return { ...createActorState(heroId, x, y), hp: this.playerMaxHp(heroId) };
+  }
+  /** Ground-plane distance from the current actor. */
+  distanceTo(point) {
+    return distance2D(point.x, point.y, this.playerX, this.playerY);
   }
   /** Refresh persisted learning history before the next run without recreating the renderer. */
   setProgress(progress) {
@@ -9203,7 +9260,8 @@ var GameEngine = class {
     this.runSequence++;
     this.clock = 0;
     this.playerX = PLAYER_X;
-    this.movement = 0;
+    this.playerY = PLAYER_Y;
+    this.movement = this.movementY = 0;
     this.phase = "playing";
     this.hp = this.playerMaxHp();
     this.clearQueuedAttack();
@@ -9213,6 +9271,7 @@ var GameEngine = class {
     this.shotSequence = 0;
     this.momentum = this.momentumStreak = this.momentumUntil = this.lastMovedAt = this.dashUntil = 0;
     this.wardX = PLAYER_X;
+    this.wardY = PLAYER_Y;
     this.nextFormationAt = 12e3;
     this.formationSequence = 0;
     this.worldObjects = createWorldObjects();
@@ -9234,13 +9293,15 @@ var GameEngine = class {
     this.lastPlayerHurt = -Infinity;
     this.nextSpawn = 6500;
     this.nextBoss = mode === "boss" ? 18e4 : 9e4;
+    this.lichDone = mode === "boss";
+    this.nextLichAt = 0;
     this.healingProgress = /* @__PURE__ */ new Map();
     this.claims.clear();
     this.retiredActors.clear();
     this.spawnActorSequence = 0;
     if (this.party.size) {
       [...this.party.values()].forEach((actor, index) => {
-        actor.state = this.newActor(actor.member.heroId, PLAYER_X + (index - (this.party.size - 1) / 2) * 72);
+        actor.state = this.newActor(actor.member.heroId, PLAYER_X + (index - (this.party.size - 1) / 2) * 72, PLAYER_Y);
       });
       this.actorId = this.party.keys().next().value;
       Object.assign(this, this.party.get(this.actorId).state);
@@ -9253,7 +9314,7 @@ var GameEngine = class {
     }
     if (this.party.size) this.forLivingActors(() => this.selectUrgent(), true);
     else this.selectUrgent();
-    this.inform(bossSpawned ? "T\u1EADp Boss d\xF9ng 9 t\u1EEB d\xE0i; c\xF3 th\u1EC3 cao h\u01A1n b\u1EADc hi\u1EC7n t\u1EA1i. Ho\xE0n th\xE0nh t\u1EEB \u0111\u1EC3 ph\xE1 gi\xE1p!" : mode === "boss" ? "Ch\u01B0a \u0111\u1EE7 9 t\u1EEB d\xE0i m\u1EDBi cho Tank. Ti\u1EBFp t\u1EE5c v\u1EDBi zombie th\u01B0\u1EDDng." : "G\xF5 tr\u1ECDn t\u1EEB ti\u1EBFng Anh. Tab \u0111\u1EC3 ch\u1ECDn m\u1EE5c ti\xEAu.", 5500);
+    this.inform(bossSpawned ? "T\u1EADp Boss d\xF9ng 9 t\u1EEB d\xE0i; c\xF3 th\u1EC3 cao h\u01A1n b\u1EADc hi\u1EC7n t\u1EA1i. Ho\xE0n th\xE0nh t\u1EEB \u0111\u1EC3 ph\xE1 gi\xE1p!" : mode === "boss" ? "Ch\u01B0a \u0111\u1EE7 9 t\u1EEB d\xE0i m\u1EDBi cho Tank. Ti\u1EBFp t\u1EE5c v\u1EDBi zombie th\u01B0\u1EDDng." : "G\xF5 tr\u1ECDn t\u1EEB ti\u1EBFng Anh. \u2191\u2193\u2190\u2192 \u0111\u1EC3 \u0111i m\u1ECDi h\u01B0\u1EDBng, Tab \u0111\u1EC3 ch\u1ECDn m\u1EE5c ti\xEAu.", 5500);
     this.checkVocabularyComplete();
   }
   step(deltaMs) {
@@ -9305,13 +9366,28 @@ var GameEngine = class {
     else refresh();
     this.checkVocabularyComplete();
   }
+  inCemetery() {
+    return this.playerX >= CEMETERY_START - 200;
+  }
+  announceBoss() {
+    const boss = this.enemies.find((enemy) => enemy.kind === "tank");
+    if (boss?.bossVariant === "lich") this.inform("Ph\xE1p s\u01B0 g\u1ECDi h\u1ED3n c\u1ED5 th\u1EE9c gi\u1EA5c! B\u01B0\u1EDBc ra kh\u1ECFi v\xF2ng t\xEDm v\xE0 g\xF5 t\u1EEB d\xE0i \u0111\u1EC3 ph\xE1 k\u1EBFt gi\u1EDBi.", 6e3);
+    else this.inform("C\u1EA2NH B\xC1O: Tank B\u1EA3o H\u1ED9! Boss kh\xF4ng kh\u1EF1ng khi tr\xFAng ch\u1EEF.", 5e3);
+  }
+  /** How close a body walks before attacking; the Lich stops at range. */
+  contactRange(enemy) {
+    return enemy.kind === "tank" ? enemy.bossVariant === "lich" ? LICH_RANGE : 180 : 92;
+  }
   updateSpawning() {
     const boss = this.enemies.find((enemy) => enemy.kind === "tank");
-    if (!boss && this.clock >= this.nextBoss) {
+    if (!boss && !this.lichDone && this.clock >= this.nextLichAt && this.inCemetery() && this.enemies.length <= 4) {
+      if (this.spawn("tank", this.countSide(-1) > this.countSide(1) ? 1 : -1)) this.announceBoss();
+      else this.nextLichAt = this.clock + 2e4;
+    } else if (!boss && this.clock >= this.nextBoss) {
       if (this.enemies.length <= 3) {
         if (this.spawn("tank", this.countSide(-1) > this.countSide(1) ? 1 : -1, void 0, false)) {
           this.nextBoss = Infinity;
-          this.inform("C\u1EA2NH B\xC1O: Tank B\u1EA3o H\u1ED9! Boss kh\xF4ng kh\u1EF1ng khi tr\xFAng ch\u1EEF.", 5e3);
+          this.announceBoss();
         } else this.nextBoss = this.clock + 3e4;
       }
     }
@@ -9332,9 +9408,10 @@ var GameEngine = class {
     if (this.phase !== "playing") return;
     if (enemy.kind === "tank") this.updateBoss(enemy, delta);
     if (this.phase !== "playing") return;
-    const contact = enemy.kind === "tank" ? 180 : 92;
-    const distance = Math.abs(enemy.x - this.playerX);
+    const contact = this.contactRange(enemy);
+    const distance = this.distanceTo(enemy);
     const side = enemy.x >= this.playerX ? 1 : -1;
+    enemy.side = side;
     const specialist = enemy.role === "ranged" || enemy.role === "summoner";
     if (enemy.kind !== "tank" && !specialist && enemy.attackUntil && distance > contact + 8) enemy.attackUntil = 0;
     if (enemy.kind !== "tank" && (enemy.state === "resolving" || this.clock < enemy.stunUntil || this.clock < this.freezeUntil || this.clock < (enemy.freezeUntil ?? 0))) return;
@@ -9345,16 +9422,20 @@ var GameEngine = class {
     const rageBoost = enemy.kind === "tank" ? 1 + enemy.rage / 250 : 1;
     const slow = enemy.kind !== "tank" && this.clock < (enemy.slowUntil ?? 0) ? enemy.slowFactor ?? 1 : 1;
     if (distance > contact && !(enemy.kind === "tank" && enemy.attackUntil)) {
-      const destination = enemy.x - side * enemy.speed * rageBoost * slow * delta / 1e3;
-      enemy.x = clipAtGate(enemy.x, destination, this.worldObjects);
-      if (Math.abs(enemy.x - this.playerX) < contact) enemy.x = this.playerX + side * contact;
+      const step = Math.min(enemy.speed * rageBoost * slow * delta / 1e3, distance - contact);
+      const ux = (this.playerX - enemy.x) / distance, uy = (this.playerY - enemy.y) / distance;
+      enemy.x = clipAtGate(enemy.x, enemy.x + ux * step, this.worldObjects);
+      enemy.y += uy * step;
+      if (this.distanceTo(enemy) < contact) this.placeOnRing(enemy, contact);
     }
-    if (enemy.kind !== "tank" && enemy.state === "alive" && Math.abs(enemy.x - this.playerX) <= contact && this.clock >= enemy.nextAttackAt) {
+    if (enemy.kind !== "tank" && enemy.state === "alive" && this.distanceTo(enemy) <= contact + 1e-3 && this.clock >= enemy.nextAttackAt) {
       if (!enemy.attackUntil) {
         enemy.attackUntil = this.clock + 500;
         enemy.attackKind = "melee";
         enemy.attackTargetX = this.playerX;
         enemy.attackStartX = enemy.x;
+        enemy.attackTargetY = this.playerY;
+        enemy.attackStartY = enemy.y;
         enemy.attackTargetPlayerId = this.actorId ?? void 0;
         this.emit({
           type: "attack",
@@ -9362,7 +9443,9 @@ var GameEngine = class {
           enemyKind: enemy.kind,
           attackKind: "melee",
           x: enemy.x,
+          y: enemy.y,
           targetX: this.playerX,
+          targetY: this.playerY,
           duration: 500
         });
       } else if (this.clock >= enemy.attackUntil) {
@@ -9373,47 +9456,83 @@ var GameEngine = class {
           enemyKind: enemy.kind,
           attackKind: "melee",
           x: enemy.x,
+          y: enemy.y,
           targetX: this.playerX,
+          targetY: this.playerY,
           hit: damage > 0,
           damage
         });
-        enemy.x += side * 105;
+        this.recoil(enemy, 105);
         enemy.nextAttackAt = this.clock + 1800;
         enemy.attackUntil = 0;
       }
     }
   }
-  setMovement(direction) {
-    this.movement = this.phase === "playing" ? direction : 0;
-    if (this.movement) this.approachTargetId = null;
+  setMovement(direction, vertical = 0) {
+    const playing = this.phase === "playing";
+    this.movement = playing ? direction : 0;
+    this.movementY = playing ? vertical : 0;
+    if (this.movement || this.movementY) this.approachTargetId = null;
+  }
+  /** Put a body exactly on a ring around the current actor, keeping its bearing. */
+  placeOnRing(enemy, radius) {
+    const d = this.distanceTo(enemy);
+    const ux = d > 1e-6 ? (enemy.x - this.playerX) / d : enemy.side, uy = d > 1e-6 ? (enemy.y - this.playerY) / d : 0;
+    enemy.x = this.playerX + ux * radius;
+    enemy.y = this.playerY + uy * radius;
+  }
+  /** Step back along the bearing from the actor after a melee strike. */
+  recoil(enemy, amount) {
+    const d = this.distanceTo(enemy);
+    const ux = d > 1e-6 ? (enemy.x - this.playerX) / d : enemy.side, uy = d > 1e-6 ? (enemy.y - this.playerY) / d : 0;
+    enemy.x += ux * amount;
+    enemy.y = this.clampDepth(enemy.y + uy * amount, 40);
+  }
+  clampDepth(y, margin = 0) {
+    return Math.max(-margin, Math.min(WORLD_DEPTH + margin, y));
   }
   movePlayer(delta) {
     const facingTarget = this.getTarget();
     const target = this.combatTarget();
-    const approach = !this.combatPaused && this.approachTargetId === target?.id && this.queuedLetters.length > 0 && target && !this.inAttackRange(target) ? Math.sign(target.x - this.playerX) : 0;
-    const direction = this.movement || approach;
-    if (!direction) return;
-    const knightAdvance = this.heroId === "knight" && this.clock < this.heroGuardUntil && facingTarget && direction === Math.sign(facingTarget.x - this.playerX) ? 0.25 : 0;
-    const speed = PLAYER_SPEED * (1 + this.momentum * 0.03 + (this.clock < this.dashUntil ? 0.4 : 0) + knightAdvance);
-    let next = Math.max(PLAYER_BOUNDS.min, Math.min(
-      PLAYER_BOUNDS.max,
-      this.playerX + direction * speed * delta / 1e3
-    ));
-    if (!this.movement && target) {
-      const stop = target.x - direction * attackReach(this.heroId, target.kind);
-      next = direction > 0 ? Math.min(next, stop) : Math.max(next, stop);
+    const manual = this.movement !== 0 || this.movementY !== 0;
+    const approaching = !manual && !this.combatPaused && this.approachTargetId === target?.id && this.queuedLetters.length > 0 && !!target && !this.inAttackRange(target);
+    let dx = this.movement, dy = this.movementY;
+    if (approaching && target) {
+      dx = target.x - this.playerX;
+      dy = target.y - this.playerY;
     }
+    const length = Math.hypot(dx, dy);
+    if (!length) return;
+    dx /= length;
+    dy /= length;
+    const knightAdvance = this.heroId === "knight" && this.clock < this.heroGuardUntil && facingTarget && dx * (facingTarget.x - this.playerX) + dy * (facingTarget.y - this.playerY) > 0 ? 0.25 : 0;
+    const speed = PLAYER_SPEED * (1 + this.momentum * 0.03 + (this.clock < this.dashUntil ? 0.4 : 0) + knightAdvance);
+    let step = speed * delta / 1e3;
+    if (approaching && target) step = Math.min(step, Math.max(0, this.distanceTo(target) - attackReach(this.heroId, target.kind)));
+    let nextX = Math.max(PLAYER_BOUNDS.min, Math.min(PLAYER_BOUNDS.max, this.playerX + dx * step));
+    let nextY = Math.max(PLAYER_DEPTH_BOUNDS.min, Math.min(PLAYER_DEPTH_BOUNDS.max, this.playerY + dy * step));
     for (const enemy of this.enemies) {
       if (enemy.hp <= 0 || enemy.kind !== "tank") continue;
       const radius = 180;
-      if (direction > 0 && enemy.x >= this.playerX) {
-        next = Math.min(next, Math.max(this.playerX, enemy.x - radius));
-      } else if (direction < 0 && enemy.x <= this.playerX) {
-        next = Math.max(next, Math.min(this.playerX, enemy.x + radius));
+      const now = distance2D(this.playerX, this.playerY, enemy.x, enemy.y);
+      const after = distance2D(nextX, nextY, enemy.x, enemy.y);
+      if (after >= radius || after >= now) continue;
+      if (now <= radius) {
+        nextX = this.playerX;
+        nextY = this.playerY;
+        continue;
+      }
+      const ux = (nextX - enemy.x) / (after || 1), uy = (nextY - enemy.y) / (after || 1);
+      nextX = enemy.x + ux * radius;
+      nextY = enemy.y + uy * radius;
+      if (distance2D(nextX, nextY, enemy.x, enemy.y) < radius - 0.01) {
+        nextX = this.playerX;
+        nextY = this.playerY;
       }
     }
-    if (next !== this.playerX) this.lastMovedAt = this.clock;
-    this.playerX = next;
+    if (nextX !== this.playerX || nextY !== this.playerY) this.lastMovedAt = this.clock;
+    this.playerX = nextX;
+    this.playerY = nextY;
   }
   flankPosition(side, distance) {
     const viewLeft = cameraTarget(this.playerX);
@@ -9421,17 +9540,27 @@ var GameEngine = class {
     const outsideView = side < 0 ? Math.min(desired, viewLeft - 60) : Math.max(desired, viewLeft + VIEW_WIDTH + 60);
     return Math.max(-60, Math.min(WORLD_WIDTH + 60, outsideView));
   }
+  /** Arrival depth for a new body: a fixed rotation of offsets around the actor, kept on the plane. */
+  spawnDepth() {
+    const offset = SPAWN_DEPTH_OFFSETS[this.enemySequence % SPAWN_DEPTH_OFFSETS.length];
+    return Math.max(60, Math.min(WORLD_DEPTH - 60, this.playerY + offset));
+  }
+  inView(x, y, viewerX, viewerY, margin) {
+    const left = cameraTarget(viewerX), top = cameraTargetY(viewerY);
+    return x >= left - margin && x <= left + VIEW_WIDTH + margin && y >= top - margin && y <= top + VIEW_DEPTH + margin;
+  }
   recycleDistantEnemies() {
-    const viewers = this.party.size ? this.players.filter((player) => player.hp > 0) : [{ id: "", x: this.playerX }];
+    const viewers = this.party.size ? this.players.filter((player) => player.hp > 0) : [{ id: "", x: this.playerX, y: this.playerY }];
     for (const enemy of this.enemies) {
       if (enemy.kind === "tank" || enemy.attackUntil > this.clock) continue;
-      if (viewers.some((viewer) => Math.abs(enemy.x - viewer.x) <= 1100 || enemy.x >= cameraTarget(viewer.x) - 100 && enemy.x <= cameraTarget(viewer.x) + VIEW_WIDTH + 100)) continue;
+      if (viewers.some((viewer) => distance2D(enemy.x, enemy.y, viewer.x, viewer.y) <= 1100 || this.inView(enemy.x, enemy.y, viewer.x, viewer.y, 100))) continue;
       if (this.party.size ? [...this.party.values()].some((actor) => actor.state.targetId === enemy.id && actor.state.input.length > 0) : enemy.id === this.targetId && this.input.length > 0) continue;
       if (this.projectiles.some((shot) => shot.enemyId === enemy.id)) continue;
-      const nearest = [...viewers].sort((a, b) => Math.abs(a.x - enemy.x) - Math.abs(b.x - enemy.x))[0];
+      const nearest = [...viewers].sort((a, b) => distance2D(a.x, a.y, enemy.x, enemy.y) - distance2D(b.x, b.y, enemy.x, enemy.y))[0];
       if (!nearest) continue;
       const reposition = () => {
         enemy.x = this.flankPosition(enemy.x >= this.playerX ? 1 : -1, 760);
+        enemy.y = this.spawnDepth();
       };
       if (nearest.id) this.asActor(nearest.id, reposition);
       else reposition();
@@ -9453,7 +9582,7 @@ var GameEngine = class {
     const melee = getHeroCombat(this.heroId).class === "melee";
     if (melee && this.queuedLetters.length && answersFor(target.challenge.word).includes(this.input)) {
       this.combatPaused = false;
-      if (!this.movement) this.approachTargetId = target.id;
+      if (!this.movement && !this.movementY) this.approachTargetId = target.id;
       this.releaseMeleeLetter();
       return;
     }
@@ -9480,7 +9609,7 @@ var GameEngine = class {
       this.combatPaused = false;
       this.queuedChallengeId = target.challenge.id;
       if (!target.challenge.credited.has(index) || final) this.queuedLetters.push({ index, glyph: key, final });
-      if (!this.movement && this.queuedLetters.length) this.approachTargetId = target.id;
+      if (!this.movement && !this.movementY && this.queuedLetters.length) this.approachTargetId = target.id;
       this.releaseMeleeLetter();
       return;
     }
@@ -9488,10 +9617,10 @@ var GameEngine = class {
   }
   combatTarget() {
     const world = this.getWorldTarget();
-    return this.getTarget() ?? (world?.challenge ? { id: -world.id, kind: "barrel", x: world.x, challenge: world.challenge } : void 0);
+    return this.getTarget() ?? (world?.challenge ? { id: -world.id, kind: "barrel", x: world.x, y: world.y, challenge: world.challenge } : void 0);
   }
   inAttackRange(target) {
-    return Math.abs(target.x - this.playerX) <= attackReach(this.heroId, target.kind) + 1e-3;
+    return this.distanceTo(target) <= attackReach(this.heroId, target.kind) + 1e-3;
   }
   clearQueuedAttack() {
     this.queuedLetters = [];
@@ -9523,7 +9652,7 @@ var GameEngine = class {
     const world = target.kind === "barrel" ? this.getWorldTarget() : void 0;
     const effective = !target.challenge.credited.has(index);
     const shotId = ++this.shotSequence;
-    const baseDuration = Math.round(160 + Math.abs(target.x - this.playerX) / 5);
+    const baseDuration = Math.round(160 + this.distanceTo(target) / 5);
     const finalDue = Math.max(this.clock + baseDuration, ...this.projectiles.filter((shot) => shot.enemyId === target.id && shot.challengeId === target.challenge.id).map((shot) => shot.due));
     const duration = final ? finalDue - this.clock : baseDuration;
     if (effective) {
@@ -9548,7 +9677,9 @@ var GameEngine = class {
       challengeId: target.challenge.id,
       ...world ? { worldObjectId: world.id } : { enemyId: target.id },
       x: target.x,
+      y: target.y,
       sourceX: this.playerX,
+      sourceY: this.playerY,
       glyph: key,
       duration,
       effective,
@@ -9581,10 +9712,15 @@ var GameEngine = class {
     if (this.phase !== "playing") return;
     this.enforceTargetVisibility();
     if (this.input.length > 0) return;
+    const bearing = (entry) => Math.atan2(entry.y - this.playerY, entry.x - this.playerX);
+    const order = (entry) => {
+      const angle = bearing(entry);
+      return angle < -Math.PI / 2 ? angle + 2 * Math.PI : angle;
+    };
     const alive = [
-      ...this.enemies.filter((enemy) => this.targetAvailable(enemy.id) && (!this.party.size || Math.abs(enemy.x - this.playerX) <= 1e3) && canTargetEnemy(this.enemies, enemy, this.playerX)),
-      ...this.worldObjects.filter((object2) => object2.kind === "barrel" && object2.state === "active" && !object2.resolving && this.targetAvailable(-object2.id) && Math.abs(object2.x - this.playerX) < 760).map((object2) => ({ id: -object2.id, x: object2.x }))
-    ].sort((left, right) => left.x - right.x);
+      ...this.enemies.filter((enemy) => this.targetAvailable(enemy.id) && (!this.party.size || this.distanceTo(enemy) <= 1e3) && canTargetEnemy(this.enemies, enemy, this.playerX, this.playerY)),
+      ...this.worldObjects.filter((object2) => object2.kind === "barrel" && object2.state === "active" && !object2.resolving && this.targetAvailable(-object2.id) && this.distanceTo(object2) < 760).map((object2) => ({ id: -object2.id, x: object2.x, y: object2.y }))
+    ].sort((left, right) => order(right) - order(left) || left.x - right.x);
     if (!alive.length) return;
     const previous = alive.findIndex((enemy) => enemy.id === this.targetId);
     this.chooseTarget(alive[(previous + (direction < 0 ? -1 : 1) + alive.length) % alive.length].id);
@@ -9608,27 +9744,33 @@ var GameEngine = class {
   /** Move outward without crossing another body, a shielding Boss, the player or world bounds. */
   pushEnemies(enemies, distance) {
     const affected = [];
-    const ordered = [...enemies].sort((a, b) => Math.abs(b.x - this.playerX) - Math.abs(a.x - this.playerX));
+    const ordered = [...enemies].sort((a, b) => this.distanceTo(b) - this.distanceTo(a));
     for (const enemy of ordered) {
-      const side = Math.sign(enemy.x - this.playerX) || enemy.side;
-      const away = Math.abs(enemy.x - this.playerX);
-      let limit = side > 0 ? WORLD_WIDTH + 60 - enemy.x : enemy.x + 60;
+      const away = this.distanceTo(enemy);
+      const ux = away > 1e-6 ? (enemy.x - this.playerX) / away : enemy.side, uy = away > 1e-6 ? (enemy.y - this.playerY) / away : 0;
+      let limit = Infinity;
+      if (ux > 1e-6) limit = Math.min(limit, (WORLD_WIDTH + 60 - enemy.x) / ux);
+      if (ux < -1e-6) limit = Math.min(limit, (enemy.x + 60) / -ux);
+      if (uy > 1e-6) limit = Math.min(limit, (WORLD_DEPTH + 40 - enemy.y) / uy);
+      if (uy < -1e-6) limit = Math.min(limit, (enemy.y + 40) / -uy);
       for (const other of this.enemies) {
-        if (other.id === enemy.id || other.hp <= 0 || (Math.sign(other.x - this.playerX) || other.side) !== side) continue;
-        const otherDistance = Math.abs(other.x - this.playerX);
+        if (other.id === enemy.id || other.hp <= 0 || !shieldsFrom(enemy, other, this.playerX, this.playerY)) continue;
+        const otherDistance = this.distanceTo(other);
         if (otherDistance >= away) limit = Math.min(limit, Math.max(0, otherDistance - away - 1));
       }
       const pushed = Math.max(0, Math.min(distance, limit));
       if (pushed <= 0) continue;
-      enemy.x += side * pushed;
+      enemy.x += ux * pushed;
+      enemy.y += uy * pushed;
       affected.push(enemy);
     }
     return affected;
   }
   activateHeroSkill(skill, target) {
-    let targetX = target.x;
-    const distance = Math.abs(target.x - this.playerX);
-    const eligible = this.enemies.filter((enemy) => enemy.kind !== "tank" && canTargetEnemy(this.enemies, enemy, this.playerX));
+    let targetX = target.x, targetY = target.y;
+    const distance = this.distanceTo(target);
+    const eligible = this.enemies.filter((enemy) => enemy.kind !== "tank" && canTargetEnemy(this.enemies, enemy, this.playerX, this.playerY));
+    const near = (enemy, x, y, radius2) => distance2D(enemy.x, enemy.y, x, y) <= radius2;
     const effect = skill.effect;
     let affected = [], duration = 500, radius = 0, value;
     switch (effect.kind) {
@@ -9642,8 +9784,9 @@ var GameEngine = class {
           radius = 225;
           duration = 900;
           targetX = this.playerX;
+          targetY = this.playerY;
         }
-        affected = eligible.filter((enemy) => Math.abs(enemy.x - targetX) <= radius);
+        affected = eligible.filter((enemy) => near(enemy, targetX, targetY, radius));
         for (const enemy of affected) this.blockEnemy(enemy, "stun", duration);
         break;
       case "guard":
@@ -9654,13 +9797,14 @@ var GameEngine = class {
         duration = effect.duration;
         this.heroWardUntil = this.clock + duration;
         this.wardX = this.playerX;
+        this.wardY = this.playerY;
         radius = 180;
         targetX = this.playerX;
+        targetY = this.playerY;
         break;
       case "push-line": {
-        const side = Math.sign(targetX - this.playerX) || target.side;
-        const reach = Math.abs(targetX - this.playerX);
-        affected = this.pushEnemies(eligible.filter((enemy) => (Math.sign(enemy.x - this.playerX) || enemy.side) === side && Math.abs(enemy.x - this.playerX) <= reach), effect.distance * (reach >= 120 ? 1.5 : 1));
+        const reach = distance;
+        affected = this.pushEnemies(eligible.filter((enemy) => this.distanceTo(enemy) <= reach + 1e-3 && (enemy.id === target.id || shieldsFrom(enemy, target, this.playerX, this.playerY))), effect.distance * (reach >= 120 ? 1.5 : 1));
         break;
       }
       case "heal":
@@ -9669,7 +9813,7 @@ var GameEngine = class {
         break;
       case "slow":
         duration = effect.duration;
-        if (this.movement * Math.sign(targetX - this.playerX) < 0) duration += 1e3;
+        if (this.movement * (targetX - this.playerX) + this.movementY * (targetY - this.playerY) < 0) duration += 1e3;
         affected = eligible.filter((enemy) => enemy.id === target.id);
         for (const enemy of affected) {
           enemy.slowUntil = Math.max(enemy.slowUntil ?? 0, this.clock + duration);
@@ -9678,7 +9822,7 @@ var GameEngine = class {
         break;
       case "repel":
         radius = effect.radius;
-        affected = this.pushEnemies(eligible.filter((enemy) => Math.abs(enemy.x - this.playerX) <= radius), effect.distance);
+        affected = this.pushEnemies(eligible.filter((enemy) => this.distanceTo(enemy) <= radius), effect.distance);
         if (affected.length) this.dashUntil = this.clock + 900;
         break;
       case "freeze-area":
@@ -9688,7 +9832,7 @@ var GameEngine = class {
           radius = 200;
           duration = 1200;
         }
-        affected = eligible.filter((enemy) => Math.abs(enemy.x - targetX) <= radius);
+        affected = eligible.filter((enemy) => near(enemy, targetX, targetY, radius));
         for (const enemy of affected) this.blockEnemy(enemy, "freeze", duration);
         break;
     }
@@ -9700,10 +9844,12 @@ var GameEngine = class {
       skillId: skill.id,
       visualKind: skill.visualKind,
       x: this.playerX,
+      y: this.playerY,
       targetX,
+      targetY,
       radius,
       duration,
-      targets: affected.map((enemy) => ({ enemyId: enemy.id, x: enemy.x })),
+      targets: affected.map((enemy) => ({ enemyId: enemy.id, x: enemy.x, y: enemy.y })),
       value,
       skillPhase: "activate"
     });
@@ -9711,13 +9857,13 @@ var GameEngine = class {
   pause() {
     this.cancelApproach();
     if (this.party.size) {
-      this.movement = 0;
+      this.movement = this.movementY = 0;
       return;
     }
     if (this.phase === "playing" || this.phase === "countdown") {
       this.phase = "paused";
       this.countdown = 0;
-      this.movement = 0;
+      this.movement = this.movementY = 0;
     }
   }
   resume() {
@@ -9728,7 +9874,7 @@ var GameEngine = class {
   }
   toMenu() {
     this.phase = "menu";
-    this.movement = 0;
+    this.movement = this.movementY = 0;
     this.clearQueuedAttack();
     this.projectiles = [];
     this.events = [];
@@ -9784,6 +9930,7 @@ var GameEngine = class {
       hp: this.hp,
       maxHp: this.playerMaxHp(),
       playerX: this.playerX,
+      playerY: this.playerY,
       score: this.score,
       combo: this.combo,
       bestCombo: this.bestCombo,
@@ -9791,7 +9938,7 @@ var GameEngine = class {
         class: combat.class,
         range: combat.range,
         inRange: !!combatTarget && this.inAttackRange(combatTarget),
-        approaching: !this.combatPaused && !this.movement && !!combatTarget && this.approachTargetId === combatTarget.id && this.queuedLetters.length > 0 && !this.inAttackRange(combatTarget),
+        approaching: !this.combatPaused && !this.movement && !this.movementY && !!combatTarget && this.approachTargetId === combatTarget.id && this.queuedLetters.length > 0 && !this.inAttackRange(combatTarget),
         queued: this.queuedLetters.length
       },
       kills: this.kills,
@@ -9869,10 +10016,10 @@ var GameEngine = class {
     return events;
   }
   getWorldTarget() {
-    return this.worldObjects.find((object2) => -object2.id === this.targetId && object2.kind === "barrel" && this.targetAvailable(-object2.id) && object2.state === "active" && !object2.resolving && object2.challenge && Math.abs(object2.x - this.playerX) < 800);
+    return this.worldObjects.find((object2) => -object2.id === this.targetId && object2.kind === "barrel" && this.targetAvailable(-object2.id) && object2.state === "active" && !object2.resolving && object2.challenge && this.distanceTo(object2) < 800);
   }
   nearbyWorld() {
-    const object2 = this.worldObjects.filter((entry) => entry.kind !== "barrel" && entry.state !== "used" && Math.abs(entry.x - this.playerX) <= entry.radius).sort((a, b) => Math.abs(a.x - this.playerX) - Math.abs(b.x - this.playerX))[0];
+    const object2 = this.worldObjects.filter((entry) => entry.kind !== "barrel" && entry.state !== "used" && objectDistance(entry, this.playerX, this.playerY) <= entry.radius).sort((a, b) => objectDistance(a, this.playerX, this.playerY) - objectDistance(b, this.playerX, this.playerY))[0];
     return object2 ? {
       id: object2.id,
       kind: object2.kind,
@@ -9887,12 +10034,12 @@ var GameEngine = class {
     const object2 = this.worldObjects.find((entry) => entry.id === nearby?.id && entry.kind === "gate");
     if (!object2) return;
     object2.state = object2.state === "open" ? "closed" : "open";
-    this.emit({ type: "world-interact", worldObjectId: object2.id, worldKind: object2.kind, x: object2.x, state: object2.state });
+    this.emit({ type: "world-interact", worldObjectId: object2.id, worldKind: object2.kind, x: object2.x, y: object2.y, state: object2.state });
     this.inform(object2.state === "closed" ? "\u0110\xE3 \u0111\xF3ng c\u1ED5ng. Qu\xE1i b\u1ECB ch\u1EB7n; Boss c\xF3 th\u1EC3 ph\xE1 qua." : "\u0110\xE3 m\u1EDF c\u1ED5ng.");
   }
   updateWorld(delta) {
     for (const object2 of this.worldObjects) {
-      if (object2.kind === "barrel" && object2.state === "idle" && this.words >= 6 && this.deck.availability.remaining > 2 && Math.abs(object2.x - this.playerX) <= 550) {
+      if (object2.kind === "barrel" && object2.state === "idle" && this.words >= 6 && this.deck.availability.remaining > 2 && this.distanceTo(object2) <= 550) {
         const word = this.allocateWords(1)?.[0];
         if (word) {
           object2.challenge = this.challenge(word, "translate");
@@ -9900,7 +10047,7 @@ var GameEngine = class {
         }
       }
       if (object2.kind !== "healing-zone" || object2.state === "used") continue;
-      if (Math.abs(object2.x - this.playerX) > object2.radius || this.movement || this.lastMovedAt === this.clock || this.hp >= this.playerMaxHp() || this.clock - this.lastPlayerHurt < 1e3) {
+      if (this.distanceTo(object2) > object2.radius || this.movement || this.movementY || this.lastMovedAt === this.clock || this.hp >= this.playerMaxHp() || this.clock - this.lastPlayerHurt < 1e3) {
         this.setHealingProgress(object2, 0);
         continue;
       }
@@ -9922,6 +10069,7 @@ var GameEngine = class {
         worldKind: object2.kind,
         state: object2.state,
         x: object2.x,
+        y: object2.y,
         value
       });
     }
@@ -9939,20 +10087,20 @@ var GameEngine = class {
     this.momentum = Math.max(0, Math.min(5, this.momentum + change));
     this.momentumStreak = change > 0 ? this.momentumStreak + 1 : Math.max(0, this.momentumStreak - 1);
     if (change > 0) this.momentumUntil = this.clock + MOMENTUM_LIFETIME;
-    if (previous !== this.momentum) this.emit({ type: "momentum", value: this.momentum, duration: MOMENTUM_LIFETIME, x: this.playerX });
+    if (previous !== this.momentum) this.emit({ type: "momentum", value: this.momentum, duration: MOMENTUM_LIFETIME, x: this.playerX, y: this.playerY });
   }
   explodeBarrel(object2) {
     object2.state = "used";
     object2.resolving = false;
     object2.charges = 0;
-    const targets = this.enemies.filter((enemy) => enemy.kind !== "tank" && Math.abs(enemy.x - object2.x) <= BARREL_RADIUS);
+    const targets = this.enemies.filter((enemy) => enemy.kind !== "tank" && distance2D(enemy.x, enemy.y, object2.x, object2.y) <= BARREL_RADIUS);
     for (const enemy of targets) {
       this.blockEnemy(enemy, "stun", 1200);
       if (enemy.hp > 1 && enemy.state === "alive") {
         enemy.hp = Math.max(1, enemy.hp - 1);
         const reserved = this.reservations.get(enemy.id);
         if (reserved?.length) this.deck.release([reserved.pop()]);
-        this.emit({ type: "armor-break", enemyId: enemy.id, x: enemy.x });
+        this.emit({ type: "armor-break", enemyId: enemy.id, x: enemy.x, y: enemy.y });
       }
     }
     this.pushEnemies(targets, 90);
@@ -9961,15 +10109,16 @@ var GameEngine = class {
       worldObjectId: object2.id,
       worldKind: "barrel",
       x: object2.x,
+      y: object2.y,
       radius: BARREL_RADIUS,
       duration: 1200,
-      targets: targets.map((enemy) => ({ enemyId: enemy.id, x: enemy.x }))
+      targets: targets.map((enemy) => ({ enemyId: enemy.id, x: enemy.x, y: enemy.y }))
     });
     this.bornAt.delete(object2.challenge.id);
     this.revealed.delete(object2.challenge.id);
   }
   getTarget() {
-    return this.enemies.find((enemy) => enemy.id === this.targetId && this.targetAvailable(enemy.id) && canTargetEnemy(this.enemies, enemy, this.playerX));
+    return this.enemies.find((enemy) => enemy.id === this.targetId && this.targetAvailable(enemy.id) && canTargetEnemy(this.enemies, enemy, this.playerX, this.playerY));
   }
   enforceTargetVisibility() {
     const live = this.combatTarget();
@@ -9983,14 +10132,14 @@ var GameEngine = class {
       return;
     }
     const selected = this.enemies.find((enemy) => enemy.id === this.targetId && enemy.state === "alive");
-    if (selected && this.party.size && !this.input && Math.abs(selected.x - this.playerX) > 1e3) {
+    if (selected && this.party.size && !this.input && this.distanceTo(selected) > 1e3) {
       this.chooseTarget(null);
       return;
     }
-    if (!selected || canTargetEnemy(this.enemies, selected, this.playerX)) return;
-    const blocker = this.enemies.filter((enemy) => shieldsFollowers(enemy) && Math.sign(enemy.x - this.playerX) === Math.sign(selected.x - this.playerX) && Math.abs(enemy.x - this.playerX) < Math.abs(selected.x - this.playerX)).sort((a, b) => Math.abs(a.x - this.playerX) - Math.abs(b.x - this.playerX))[0];
+    if (!selected || canTargetEnemy(this.enemies, selected, this.playerX, this.playerY)) return;
+    const blocker = this.enemies.filter((enemy) => shieldsFollowers(enemy) && shieldsFrom(enemy, selected, this.playerX, this.playerY)).sort((a, b) => this.distanceTo(a) - this.distanceTo(b))[0];
     this.input = "";
-    this.chooseTarget(blocker && this.targetAvailable(blocker.id) && canTargetEnemy(this.enemies, blocker, this.playerX) ? blocker.id : null);
+    this.chooseTarget(blocker && this.targetAvailable(blocker.id) && canTargetEnemy(this.enemies, blocker, this.playerX, this.playerY) ? blocker.id : null);
     if (!this.targetId) this.selectUrgent();
     this.inform("M\u1EE5c ti\xEAu \u0111\u01B0\u1EE3c l\xE1 ch\u1EAFn che ch\u1EAFn. H\xE3y ph\xE1 k\u1EBB ch\u1EAFn tr\u01B0\u1EDBc!", 3e3);
   }
@@ -10000,11 +10149,11 @@ var GameEngine = class {
       return;
     }
     if (this.input.length && (this.getTarget() || this.getWorldTarget())) return;
-    const enemy = this.enemies.filter((entry) => this.targetAvailable(entry.id) && (!this.party.size || Math.abs(entry.x - this.playerX) <= 1e3) && canTargetEnemy(this.enemies, entry, this.playerX)).sort((a, b) => {
-      const time = (entry) => Math.max(0, Math.abs(entry.x - this.playerX) - (entry.kind === "tank" ? 180 : 92)) / entry.speed;
+    const enemy = this.enemies.filter((entry) => this.targetAvailable(entry.id) && (!this.party.size || this.distanceTo(entry) <= 1e3) && canTargetEnemy(this.enemies, entry, this.playerX, this.playerY)).sort((a, b) => {
+      const time = (entry) => Math.max(0, this.distanceTo(entry) - this.contactRange(entry)) / entry.speed;
       return time(a) - time(b);
     })[0];
-    const barrel = this.worldObjects.find((object2) => object2.kind === "barrel" && this.targetAvailable(-object2.id) && object2.state === "active" && !object2.resolving && Math.abs(object2.x - this.playerX) < 760);
+    const barrel = this.worldObjects.find((object2) => object2.kind === "barrel" && this.targetAvailable(-object2.id) && object2.state === "active" && !object2.resolving && this.distanceTo(object2) < 760);
     this.chooseTarget(enemy?.id ?? (barrel ? -barrel.id : null));
   }
   rand() {
@@ -10055,13 +10204,18 @@ var GameEngine = class {
     const spawnX = this.flankPosition(side, 720);
     const appearances = getEnemyCharacters(kind);
     const appearanceId = appearances[this.appearanceSequence[kind] % appearances.length].id;
+    const spawnY = x === void 0 ? this.spawnDepth() : this.playerY;
+    const lich = kind === "tank" && this.inCemetery();
+    if (lich) this.lichDone = true;
     const enemy = {
       id: ++this.enemySequence,
       kind,
       side,
       x: x ?? spawnX,
+      y: spawnY,
       speed,
-      appearanceId,
+      appearanceId: lich ? LICH_ID : appearanceId,
+      ...lich ? { bossVariant: "lich" } : {},
       role: role === "shield" && kind !== "armored" ? "melee" : role,
       formationId,
       hp,
@@ -10078,7 +10232,7 @@ var GameEngine = class {
     this.enemies.push(enemy);
     this.appearanceSequence[kind]++;
     this.reservations.set(enemy.id, planned);
-    if (kind === "tank") this.emit({ type: "boss-warning", enemyId: enemy.id, x: enemy.x });
+    if (kind === "tank") this.emit({ type: "boss-warning", enemyId: enemy.id, x: enemy.x, y: enemy.y });
     return true;
   }
   resultFor(word) {
@@ -10121,23 +10275,25 @@ var GameEngine = class {
       type: "formation",
       formationId: id,
       x: added[0].x,
+      y: added[0].y,
       role: added[0].role,
-      targets: added.map((enemy) => ({ enemyId: enemy.id, x: enemy.x }))
+      targets: added.map((enemy) => ({ enemyId: enemy.id, x: enemy.x, y: enemy.y }))
     });
     this.nextFormationAt = this.clock + 18e3;
   }
   updateSpecialist(enemy, delta) {
-    const distance = Math.abs(enemy.x - this.playerX);
+    const distance = this.distanceTo(enemy);
     const side = Math.sign(enemy.x - this.playerX) || enemy.side;
+    enemy.side = side < 0 ? -1 : 1;
     const slow = this.clock < (enemy.slowUntil ?? 0) ? enemy.slowFactor ?? 1 : 1;
     if (!enemy.attackUntil) {
       const desired = enemy.role === "summoner" ? 430 : 330;
       if (distance > desired + 12 || distance < 220) {
-        const direction = distance < 220 ? side : -side;
-        enemy.x = clipAtGate(enemy.x, Math.max(-60, Math.min(
-          WORLD_WIDTH + 60,
-          enemy.x + direction * enemy.speed * slow * delta / 1e3
-        )), this.worldObjects);
+        const away = distance < 220 ? 1 : -1;
+        const ux = distance > 1e-6 ? (enemy.x - this.playerX) / distance : side, uy = distance > 1e-6 ? (enemy.y - this.playerY) / distance : 0;
+        const step = enemy.speed * slow * delta / 1e3;
+        enemy.x = clipAtGate(enemy.x, Math.max(-60, Math.min(WORLD_WIDTH + 60, enemy.x + away * ux * step)), this.worldObjects);
+        enemy.y = this.clampDepth(enemy.y + away * uy * step, 40);
       }
     }
     if (this.clock < enemy.nextAttackAt || distance > 620) return;
@@ -10146,6 +10302,8 @@ var GameEngine = class {
       enemy.attackTargetPlayerId = this.actorId ?? void 0;
       enemy.attackStartX = enemy.x;
       enemy.attackTargetX = this.playerX;
+      enemy.attackStartY = enemy.y;
+      enemy.attackTargetY = this.playerY;
       enemy.attackUntil = this.clock + (enemy.attackKind === "summon" ? 1800 : 1300);
       this.emit({
         type: "attack",
@@ -10154,7 +10312,9 @@ var GameEngine = class {
         attackKind: enemy.attackKind,
         role: enemy.role,
         x: enemy.x,
+        y: enemy.y,
         targetX: enemy.attackTargetX,
+        targetY: enemy.attackTargetY,
         duration: enemy.attackUntil - this.clock,
         radius: RANGED_RADIUS
       });
@@ -10170,8 +10330,8 @@ var GameEngine = class {
       }
       if ((enemy.summons ?? 0) >= 2) enemy.role = "ranged";
     } else {
-      const targetX = enemy.attackTargetX ?? this.playerX;
-      damage = this.hurtArea(10, enemy, (x) => Math.abs(x - targetX) <= RANGED_RADIUS);
+      const targetX = enemy.attackTargetX ?? this.playerX, targetY = enemy.attackTargetY ?? this.playerY;
+      damage = this.hurtArea(10, enemy, (x, y) => distance2D(x, y, targetX, targetY) <= RANGED_RADIUS);
     }
     this.emit({
       type: "attack-impact",
@@ -10179,7 +10339,9 @@ var GameEngine = class {
       enemyKind: enemy.kind,
       attackKind: enemy.attackKind,
       x: enemy.attackStartX ?? enemy.x,
+      y: enemy.attackStartY ?? enemy.y,
       targetX: enemy.attackTargetX ?? this.playerX,
+      targetY: enemy.attackTargetY ?? this.playerY,
       radius: RANGED_RADIUS,
       hit: damage > 0,
       damage
@@ -10208,6 +10370,7 @@ var GameEngine = class {
         worldObjectId: object2.id,
         worldKind: "barrel",
         x: object2.x,
+        y: object2.y,
         glyph: shot.glyph,
         duration: 0,
         firedAt: shot.firedAt,
@@ -10232,6 +10395,7 @@ var GameEngine = class {
       challengeId: shot.challengeId,
       enemyId: enemy.id,
       x: enemy.x,
+      y: enemy.y,
       glyph: shot.glyph,
       effective: true,
       duration: appliedStun,
@@ -10267,10 +10431,13 @@ var GameEngine = class {
     this.revealed.delete(enemy.challenge.id);
     enemy.challenge = this.challenge(next, final ? "translate" : void 0);
     enemy.state = "alive";
-    this.emit({ type: "armor-break", enemyId: enemy.id, x: enemy.x });
+    this.emit({ type: "armor-break", enemyId: enemy.id, x: enemy.x, y: enemy.y });
     if (previousPhase !== enemy.bossPhase) {
-      this.emit({ type: "boss-phase", enemyId: enemy.id, x: enemy.x });
-      this.inform(`Tank chuy\u1EC3n phase ${enemy.bossPhase}! Quan s\xE1t \u0111\xF2n \u0111\u1EADp \u0111\u1EA5t.`, 3500);
+      this.emit({ type: "boss-phase", enemyId: enemy.id, x: enemy.x, y: enemy.y });
+      if (enemy.bossVariant === "lich") {
+        for (const offset of [-140, 140]) this.spawn("normal", offset < 0 ? -1 : 1, Math.max(PLAYER_BOUNDS.min, Math.min(PLAYER_BOUNDS.max, enemy.x + offset)));
+        this.inform("Ph\xE1p s\u01B0 g\u1ECDi h\u1ED3n g\u1ECDi th\xEAm x\xE1c s\u1ED1ng! V\xF2ng ph\xE9p nhi\u1EC1u h\u01A1n.", 3500);
+      } else this.inform(`Tank chuy\u1EC3n phase ${enemy.bossPhase}! Quan s\xE1t \u0111\xF2n \u0111\u1EADp \u0111\u1EA5t.`, 3500);
     }
     if (final) {
       this.finalUntil.set(enemy.id, this.clock + 16e3);
@@ -10287,46 +10454,59 @@ var GameEngine = class {
     if (this.phase !== "playing") return;
     if (enemy.rage >= 100 && !enemy.attackUntil) enemy.nextAttackAt = Math.min(enemy.nextAttackAt, this.clock);
     if (this.clock < enemy.nextAttackAt) return;
+    if (enemy.bossVariant === "lich") {
+      this.lichAttack(enemy);
+      return;
+    }
     if (!enemy.attackUntil) {
       enemy.attackKind = enemy.bossPhase >= 2 && (enemy.attackSequence ?? 0) % 2 === 1 ? "charge" : "slam";
       enemy.attackSequence = (enemy.attackSequence ?? 0) + 1;
       enemy.attackStartX = enemy.x;
+      enemy.attackStartY = enemy.y;
       enemy.attackTargetPlayerId = this.actorId ?? void 0;
       enemy.attackTargetX = enemy.attackKind === "charge" ? this.playerX : enemy.x;
+      enemy.attackTargetY = enemy.attackKind === "charge" ? this.playerY : enemy.y;
       enemy.attackUntil = this.clock + (enemy.bossPhase === 3 ? 1100 : 1500);
       this.emit({
         type: "attack",
         enemyId: enemy.id,
         enemyKind: enemy.kind,
         x: enemy.x,
+        y: enemy.y,
         attackKind: enemy.attackKind,
         targetX: enemy.attackTargetX,
+        targetY: enemy.attackTargetY,
         duration: enemy.attackUntil - this.clock,
         radius: enemy.attackKind === "charge" ? CHARGE_RADIUS : BOSS_SLAM_RANGE,
-        ...enemy.attackKind === "charge" ? { laneFrom: enemy.x, laneTo: enemy.attackTargetX } : {},
+        ...enemy.attackKind === "charge" ? { laneFrom: enemy.x, laneTo: enemy.attackTargetX, laneFromY: enemy.y, laneToY: enemy.attackTargetY } : {},
         bossPhase: enemy.bossPhase
       });
       this.inform(enemy.attackKind === "charge" ? "Tank kh\xF3a \u0111\u01B0\u1EDDng lao \u2014 ch\u1EA1y kh\u1ECFi v\u1EA1ch b\xE1o!" : "Tank gi\u01A1 tay \u2014 s\u1EAFp \u0111\u1EADp \u0111\u1EA5t!", 1500);
     } else if (this.clock >= enemy.attackUntil) {
-      const from = enemy.attackStartX ?? enemy.x;
-      const targetX = enemy.attackTargetX ?? (enemy.attackKind === "charge" ? this.playerX : enemy.x);
+      const from = enemy.attackStartX ?? enemy.x, fromY = enemy.attackStartY ?? enemy.y;
       const charge = enemy.attackKind === "charge";
+      const targetX = enemy.attackTargetX ?? (charge ? this.playerX : enemy.x);
+      const targetY = enemy.attackTargetY ?? (charge ? this.playerY : enemy.y);
       const damage = enemy.state === "alive" ? this.hurtArea(
         enemy.bossPhase === 3 ? 16 : 12,
         enemy,
-        (x) => charge ? insideLane(x, from, targetX, CHARGE_RADIUS) : Math.abs(targetX - x) <= BOSS_SLAM_RANGE
+        (x, y) => charge ? distanceToSegment(x, y, from, fromY, targetX, targetY) <= CHARGE_RADIUS : distance2D(x, y, targetX, targetY) <= BOSS_SLAM_RANGE
       ) : 0;
       if (charge && enemy.state === "alive") {
-        let destination = targetX;
-        const bodies = this.party.size ? this.players.filter((player) => player.hp > 0).map((player) => player.x) : [this.playerX];
-        for (const x of bodies) {
-          if (from > targetX && x <= from && x >= targetX - 180) destination = Math.min(from, Math.max(destination, x + 180));
-          if (from < targetX && x >= from && x <= targetX + 180) destination = Math.max(from, Math.min(destination, x - 180));
+        const length = distance2D(from, fromY, targetX, targetY);
+        const ux = length ? (targetX - from) / length : 0, uy = length ? (targetY - fromY) / length : 0;
+        let travel = length;
+        const bodies = this.party.size ? this.players.filter((player) => player.hp > 0) : [{ x: this.playerX, y: this.playerY }];
+        for (const body of bodies) {
+          const along = (body.x - from) * ux + (body.y - fromY) * uy;
+          const across = Math.abs((body.x - from) * uy - (body.y - fromY) * ux);
+          if (along >= 0 && along <= length + 180 && across <= 180) travel = Math.min(travel, Math.max(0, along - 180));
         }
-        enemy.x = Math.max(-60, Math.min(WORLD_WIDTH + 60, destination));
-        for (const gate of this.worldObjects) if (gate.kind === "gate" && gate.state === "closed" && insideLane(gate.x, from, enemy.x, 5)) {
+        enemy.x = Math.max(-60, Math.min(WORLD_WIDTH + 60, from + ux * travel));
+        enemy.y = this.clampDepth(fromY + uy * travel, 40);
+        for (const gate of this.worldObjects) if (gate.kind === "gate" && gate.state === "closed" && gate.x >= Math.min(from, enemy.x) - 5 && gate.x <= Math.max(from, enemy.x) + 5) {
           gate.state = "open";
-          this.emit({ type: "world-interact", worldObjectId: gate.id, worldKind: gate.kind, x: gate.x, state: gate.state });
+          this.emit({ type: "world-interact", worldObjectId: gate.id, worldKind: gate.kind, x: gate.x, y: gate.y, state: gate.state });
         }
       }
       this.emit({
@@ -10335,10 +10515,12 @@ var GameEngine = class {
         enemyKind: enemy.kind,
         attackKind: charge ? "charge" : "slam",
         x: from,
+        y: fromY,
         targetX,
+        targetY,
         hit: damage > 0,
         damage,
-        ...charge ? { laneFrom: from, laneTo: targetX } : {},
+        ...charge ? { laneFrom: from, laneTo: targetX, laneFromY: fromY, laneToY: targetY } : {},
         radius: charge ? CHARGE_RADIUS : BOSS_SLAM_RANGE,
         bossPhase: enemy.bossPhase
       });
@@ -10346,6 +10528,75 @@ var GameEngine = class {
       enemy.rage = Math.max(0, enemy.rage - 30);
       enemy.nextAttackAt = this.clock + (enemy.bossPhase === 3 ? 7e3 : 1e4);
     }
+  }
+  /**
+   * Soul bursts: one circle on the hero in phase 1, then two and three spread around them, so the
+   * answer is to keep moving in any direction while still typing.
+   */
+  lichAttack(enemy) {
+    if (!enemy.attackUntil) {
+      const count = enemy.bossPhase >= 3 ? 3 : enemy.bossPhase === 2 ? 2 : 1;
+      const turn = (enemy.attackSequence ?? 0) * 1.3;
+      const targets2 = [{ x: this.playerX, y: this.playerY }];
+      for (let index = 1; index < count; index++) {
+        const angle = turn + index * Math.PI * 2 / count;
+        targets2.push({
+          x: Math.max(PLAYER_BOUNDS.min, Math.min(PLAYER_BOUNDS.max, this.playerX + Math.cos(angle) * 210)),
+          y: this.clampDepth(this.playerY + Math.sin(angle) * 210, 40)
+        });
+      }
+      enemy.attackKind = "ranged";
+      enemy.attackSequence = (enemy.attackSequence ?? 0) + 1;
+      enemy.attackStartX = enemy.x;
+      enemy.attackStartY = enemy.y;
+      enemy.attackTargets = targets2;
+      enemy.attackTargetX = targets2[0].x;
+      enemy.attackTargetY = targets2[0].y;
+      enemy.attackTargetPlayerId = this.actorId ?? void 0;
+      enemy.attackUntil = this.clock + (enemy.bossPhase === 3 ? 1150 : 1450);
+      this.emit({
+        type: "attack",
+        enemyId: enemy.id,
+        enemyKind: enemy.kind,
+        x: enemy.x,
+        y: enemy.y,
+        attackKind: "ranged",
+        targetX: targets2[0].x,
+        targetY: targets2[0].y,
+        duration: enemy.attackUntil - this.clock,
+        radius: LICH_BURST_RADIUS,
+        targets: targets2.map((target) => ({ enemyId: enemy.id, x: target.x, y: target.y })),
+        bossPhase: enemy.bossPhase
+      });
+      this.inform("Ph\xE1p s\u01B0 g\u1ECDi h\u1ED3n \u0111\xE1nh d\u1EA5u m\u1EB7t \u0111\u1EA5t \u2014 b\u01B0\u1EDBc ra kh\u1ECFi v\xF2ng t\xEDm!", 1500);
+      return;
+    }
+    if (this.clock < enemy.attackUntil) return;
+    const targets = enemy.attackTargets ?? [{ x: enemy.attackTargetX ?? this.playerX, y: enemy.attackTargetY ?? this.playerY }];
+    const damage = enemy.state === "alive" ? this.hurtArea(
+      enemy.bossPhase === 3 ? 14 : 10,
+      enemy,
+      (x, y) => targets.some((target) => distance2D(x, y, target.x, target.y) <= LICH_BURST_RADIUS)
+    ) : 0;
+    this.emit({
+      type: "attack-impact",
+      enemyId: enemy.id,
+      enemyKind: enemy.kind,
+      attackKind: "ranged",
+      x: enemy.attackStartX ?? enemy.x,
+      y: enemy.attackStartY ?? enemy.y,
+      targetX: targets[0].x,
+      targetY: targets[0].y,
+      targets: targets.map((target) => ({ enemyId: enemy.id, x: target.x, y: target.y })),
+      hit: damage > 0,
+      damage,
+      radius: LICH_BURST_RADIUS,
+      bossPhase: enemy.bossPhase
+    });
+    enemy.attackUntil = 0;
+    enemy.attackTargets = void 0;
+    enemy.rage = Math.max(0, enemy.rage - 30);
+    enemy.nextAttackAt = this.clock + (enemy.bossPhase === 3 ? 4500 : 6500);
   }
   kill(enemy) {
     if (!this.enemies.some((entry) => entry.id === enemy.id)) return;
@@ -10356,21 +10607,21 @@ var GameEngine = class {
     this.bornAt.delete(enemy.challenge.id);
     this.revealed.delete(enemy.challenge.id);
     this.finalUntil.delete(enemy.id);
-    this.emit({ type: "enemy-death", enemyId: enemy.id, x: enemy.x });
+    this.emit({ type: "enemy-death", enemyId: enemy.id, x: enemy.x, y: enemy.y });
     this.nextSpawn = Math.min(this.nextSpawn, this.clock + 1200);
     if (enemy.kind === "tank") {
       this.bossKills++;
       this.score += 1e3;
       if (this.hp > 0) this.hp = Math.min(this.playerMaxHp(), this.hp + 20);
       this.nextBoss = this.clock + 18e4;
-      this.emit({ type: "boss-defeat", enemyId: enemy.id, x: enemy.x });
-      this.inform("Tank \u0111\xE3 b\u1ECB h\u1EA1! +20 HP \xB7 +1000 \u0111i\u1EC3m. Sinh t\u1ED3n ti\u1EBFp t\u1EE5c!", 6e3);
+      this.emit({ type: "boss-defeat", enemyId: enemy.id, x: enemy.x, y: enemy.y });
+      this.inform(enemy.bossVariant === "lich" ? "Ph\xE1p s\u01B0 g\u1ECDi h\u1ED3n c\u1ED5 \u0111\xE3 b\u1ECB h\u1EA1! +20 HP \xB7 +1000 \u0111i\u1EC3m. Sinh t\u1ED3n ti\u1EBFp t\u1EE5c!" : "Tank \u0111\xE3 b\u1ECB h\u1EA1! +20 HP \xB7 +1000 \u0111i\u1EC3m. Sinh t\u1ED3n ti\u1EBFp t\u1EE5c!", 6e3);
     }
     const available = ["health", "freeze", "damage", "shield"].filter((item) => this.inventory[item] < 5);
     if (available.length && this.rand() < lootChanceFor(enemy.challenge.word)) {
       const item = available[Math.floor(this.rand() * available.length)];
       this.inventory[item]++;
-      this.emit({ type: "pickup", item, enemyId: enemy.id, x: enemy.x });
+      this.emit({ type: "pickup", item, enemyId: enemy.id, x: enemy.x, y: enemy.y });
       this.inform("Nh\u1EB7t \u0111\u01B0\u1EE3c ti\u1EBFp t\u1EBF! D\xF9ng ph\xEDm 1\u20134 khi c\u1EA7n.");
     }
     if (this.targetId === enemy.id) {
@@ -10396,16 +10647,18 @@ var GameEngine = class {
         skillId: skill.id,
         visualKind: skill.visualKind,
         x: this.playerX,
+        y: this.playerY,
         targetX: source.x,
+        targetY: source.y,
         radius: 0,
         duration: 500,
         value: amount,
-        targets: [{ enemyId: source.id, x: source.x }],
+        targets: [{ enemyId: source.id, x: source.x, y: source.y }],
         skillPhase: "block"
       });
       return 0;
     }
-    if (this.clock < this.heroWardUntil && Math.abs(this.playerX - this.wardX) <= 180) {
+    if (this.clock < this.heroWardUntil && distance2D(this.playerX, this.playerY, this.wardX, this.wardY) <= 180) {
       const effect = getHeroSkill(this.heroId).effect;
       if (effect.kind === "ward") amount = Math.round(amount * (1 - effect.reduction) * 100) / 100;
     }
@@ -10419,13 +10672,15 @@ var GameEngine = class {
       enemyId: source.id,
       enemyKind: source.kind,
       sourceX: source.x,
+      sourceY: source.y,
       x: this.playerX,
+      y: this.playerY,
       damage
     });
     if (this.hp === 0) {
       this.chooseTarget(null);
       this.input = "";
-      this.movement = 0;
+      this.movement = this.movementY = 0;
       if (!this.party.size || this.players.every((player) => player.hp <= 0)) this.finishRun("defeat");
     }
     return damage;
@@ -10439,7 +10694,7 @@ var GameEngine = class {
   finishRun(reason) {
     if (this.phase !== "playing") return;
     this.phase = "over";
-    this.movement = 0;
+    this.movement = this.movementY = 0;
     this.clearQueuedAttack();
     this.projectiles = [];
     const minutes = this.clock / 6e4;
@@ -11103,9 +11358,9 @@ var RoomHub = class {
     if (!command || typeof command !== "object") fail("Thao t\xE1c kh\xF4ng h\u1EE3p l\u1EC7.");
     let action;
     if (command.kind === "type" && typeof command.key === "string" && (/^[a-z]$/i.test(command.key) || command.key === "Backspace")) action = () => room.engine.typeKey(command.key);
-    else if (command.kind === "move" && [-1, 0, 1].includes(command.direction)) {
+    else if (command.kind === "move" && [-1, 0, 1].includes(command.direction) && [void 0, -1, 0, 1].includes(command.vertical)) {
       session.lastMoveAt = now;
-      action = () => room.engine.setMovement(command.direction);
+      action = () => room.engine.setMovement(command.direction, command.vertical ?? 0);
     } else if (command.kind === "cancel-approach") action = () => room.engine.cancelApproach();
     else if (command.kind === "cycle" && [-1, 1].includes(command.direction)) action = () => room.engine.cycleTarget(command.direction);
     else if (command.kind === "item" && ITEMS.has(command.item)) action = () => room.engine.useItem(command.item);
