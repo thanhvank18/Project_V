@@ -17,10 +17,10 @@
 .upgrade-card > strong { color: #ffe3a0; font-size: 1.05rem; }
 .upgrade-card > span { color: #dcc7a1; font-size: .88rem; line-height: 1.35; }
 .owned-upgrades {
-  position: absolute; left: 2.5%; top: 27%; z-index: 6; display: flex; flex-direction: column; gap: 3px;
-  max-width: 22%; font-size: .78rem; color: #e8d1ac; text-shadow: 0 1px 3px #100806;
+  position: absolute; left: 2.5%; bottom: 13.5%; z-index: 6; display: flex; flex-wrap: wrap; gap: 3px 4px; align-items: center;
+  max-width: 24%; font-size: .74rem; color: #e8d1ac; text-shadow: 0 1px 3px #100806; pointer-events: none;
 }
 .owned-upgrades > span { padding: 1px 6px; border-left: 2px solid #e6b566; background: #1a100b99; }
-.owned-upgrades > small { color: #cdb995; }
+.owned-upgrades > small { flex-basis: 100%; color: #cdb995; }
 @keyframes upgrade-in { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .reduce-motion .upgrade-picker { animation: none; }

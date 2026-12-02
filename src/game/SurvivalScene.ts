@@ -557,7 +557,9 @@ export class SurvivalScene extends Phaser.Scene {
         const duration = view.attackDuration;
         const remaining = enemy.attackUntil - this.engine.clock;
         if (!this.tacticalEffects) this.drawSlamTelegraph(enemy, Phaser.Math.Clamp(1 - remaining / duration, 0, 1));
-        view.slamLabel.setText(enemy.attackKind === 'charge' ? this.text('XUNG PHONG · RA NGOÀI LÀN', 'CHARGE · LEAVE THE LANE') : this.text('ĐẬP ĐẤT · VÙNG ĐÃ KHÓA', 'SLAM · AREA LOCKED'));
+        view.slamLabel.setText(enemy.attackKind === 'charge' ? this.text('XUNG PHONG · RA NGOÀI LÀN', 'CHARGE · LEAVE THE LANE')
+          : enemy.attackKind === 'ranged' ? this.text('LỬA RƠI · RỜI KHỎI VÒNG', 'FIRE · LEAVE THE CIRCLE')
+            : enemy.attackKind === 'summon' ? this.text('GỌI ĐÀN · SẮP CÓ THÊM ZOMBIE', 'SUMMON · MORE ZOMBIES') : this.text('ĐẬP ĐẤT · VÙNG ĐÃ KHÓA', 'SLAM · AREA LOCKED'));
         view.slamLabel.setVisible(onscreen && (remaining > duration - 450 || remaining < 280)).setX(Phaser.Math.Clamp(this.screenX(enemy.attackTargetX ?? enemy.x), 160, 1120));
       }
       if (!onscreen && !target) continue;
@@ -790,7 +792,7 @@ export class SurvivalScene extends Phaser.Scene {
     } else if (event.type === 'formation') {
       this.tacticalEffects?.emit('summon', x, this.visualClock, 75);
     } else if (event.type === 'upgrade-offer' && ownEvent) {
-      this.float(this.text('LÊN CẤP!', 'LEVEL UP!'), x, GROUND - characterVisualHeight(this.heroCharacter) - 30, '#ffd982', 1100);
+      this.tacticalEffects?.emit('summon', x, this.visualClock, 90);
       this.gameAudio?.play('skill');
     } else if (event.type === 'upgrade' && ownEvent) {
       this.tacticalEffects?.emit('heal', x, this.visualClock, 70);

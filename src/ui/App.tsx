@@ -305,7 +305,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
           {snapshot.boss && <div className="boss-hud"><div><Skull size={16} /><strong>{(snapshot.boss.label && t(snapshot.boss.label)) || t("BOSS BẢO HỘ")}</strong><span>PHASE {snapshot.boss.phase}</span><span>{snapshot.boss.hp}/{snapshot.boss.maxHp}</span></div><div className="boss-hp-track"><span style={{ width: `${snapshot.boss.hp / snapshot.boss.maxHp * 100}%` }} /></div><div className="rage-line"><span>{t("CUỒNG NỘ")}</span><div><i style={{ width: `${snapshot.boss.rage}%` }} /></div></div></div>}
           {!spectating && snapshot.phase === 'playing' && <UpgradePicker upgrades={snapshot.upgrades} solo={(snapshot.party?.players.length ?? 1) <= 1} onChoose={chooseUpgrade} />}
           <OwnedUpgrades upgrades={snapshot.upgrades} />
-          <div className="combat-notice" role="status" aria-live="polite">{spectating ? t("Bạn đã gục. Đang theo dõi đồng đội chiến đấu.") : snapshot.notice}</div>
+          <div className="combat-notice" role="status" aria-live="polite">{spectating ? t("Bạn đã gục. Đang theo dõi đồng đội chiến đấu.") : snapshot.upgrades?.offer.length ? '' : snapshot.notice}</div>
           {!spectating && <p className="movement-help"><kbd>←</kbd><kbd>→</kbd><span>{t("Di chuyển")}</span></p>}
           <div className="typing-dock">
             <div className="target-heading"><span><Crosshair size={15} /> {snapshot.target ? t(snapshot.target.label || kindNames[snapshot.target.kind]) : spectating ? t("Đang theo dõi đồng đội") : t("Đang tìm mục tiêu")}</span><span>{snapshot.target ? <>{t(PART_OF_SPEECH_LABELS[snapshot.target.partOfSpeech])}{t(" · Bậc ")}{snapshot.target.learningLevel}</> : ''}{snapshot.locked && <b>{t(" · ĐÃ KHÓA")}</b>}</span></div>
