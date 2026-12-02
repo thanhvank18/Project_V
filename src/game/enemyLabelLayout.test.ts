@@ -57,3 +57,10 @@ describe('floating labels for the overhead camera', () => {
     }
   });
 });
+describe('labels never cover the hero', () => {
+  it('steps a label clear of the hero box', () => {
+    const hero = { x: 640, y: 400, width: 90, height: 140 };
+    const [placed] = layoutEnemyLabels([{ id: 1, width: 200, desiredX: 650, desiredY: 420, boss: false, selected: true }], false, [hero]);
+    expect(Math.abs(placed.y - hero.y) >= (hero.height + 112) / 2).toBe(true);
+  });
+});

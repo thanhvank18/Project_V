@@ -62,6 +62,8 @@ export interface Progress {
   highScore: number; runs: number; totalWords: number;
   words: Record<string, WordResult & { lastSeen: number; nextReview: number }>;
   seenWords?: Record<string, number>;
+  /** Learner XP and achievements; see learnerRewards.ts. */
+  rewards?: import('./learnerRewards').RewardState;
 }
 export interface PartyMember { id: string; name?: string; heroId: string }
 export interface PartyPlayer extends PartyMember { x: number; y: number; hp: number; maxHp?: number; targetId: number | null; connected?: boolean }

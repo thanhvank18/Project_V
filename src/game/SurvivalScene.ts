@@ -88,7 +88,7 @@ const PLAYER_X = 640;
 export { GROUND_TOP, groundRow };
 const GROUND = groundRow(700);
 /** Screen row the camera keeps the hero on. */
-const HERO_SCREEN_ROW = 490;
+const HERO_SCREEN_ROW = 350;
 const FONT = '"Be Vietnam Pro", Arial, sans-serif';
 const LABEL_PANEL_KEY = 'fantasy-label-panel';
 const KIND_COLORS = { normal: 0x94bd97, runner: 0xf8b86b, armored: 0xa5b1dc, tank: 0xff9f7b };
@@ -616,7 +616,9 @@ export class SurvivalScene extends Phaser.Scene {
     const included = labelRequests.sort((a, b) => Number(b.selected) - Number(a.selected) || Number(b.boss) - Number(a.boss)).slice(0, 6);
     const labelIds = new Set(included.map(request => request.id));
     for (const [id, view] of this.enemies) if (!labelIds.has(id)) view.label.setVisible(false);
-    for (const placement of layoutEnemyLabels(included, !!snapshot.boss)) {
+    const heroHeight = characterVisualHeight(this.heroCharacter), heroScreenRow = this.screenY(this.heroRow());
+    const heroBox = { x: this.screenX(this.engine.playerX), y: heroScreenRow - heroHeight / 2, width: 90, height: heroHeight + 10 };
+    for (const placement of layoutEnemyLabels(included, !!snapshot.boss, [heroBox])) {
       if (placement.id < 0) {
         this.worldViews.get(-placement.id)?.label.setPosition(placement.x, placement.y);
         const object = this.engine.worldObjects?.find(candidate => candidate.id === -placement.id);
