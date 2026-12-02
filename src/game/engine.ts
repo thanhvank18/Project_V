@@ -15,6 +15,9 @@ export { WORLD_WIDTH } from './worldLayout';
 
 export const PLAYER_X = 640;
 export const PLAYER_SPEED = 160;
+/** Playtests showed a steady typist was never touched early on, so pressure starts sooner and ramps faster. */
+export const FIRST_SPAWN_MS = 4500;
+export const spawnInterval = (words: number): number => Math.max(2800, 5200 - words * 40);
 /** Extra speed multiple while a melee hero leaps in for the finishing letter. */
 export const LEAP_SPEED_BONUS = 3;
 export const PLAYER_BOUNDS = { min: 240, max: WORLD_WIDTH - 240 };
@@ -310,7 +313,7 @@ export class GameEngine implements EnginePort {
     this.reservations.clear();
     this.summary = null;
     this.lastPlayerHurt = -Infinity;
-    this.nextSpawn = 6500;
+    this.nextSpawn = FIRST_SPAWN_MS;
     this.nextBoss = mode === 'boss' ? 180_000 : 90_000;
     this.healingProgress = new Map(); this.claims.clear(); this.retiredActors.clear(); this.spawnActorSequence = 0;
     if (this.party.size) {
@@ -397,7 +400,7 @@ export class GameEngine implements EnginePort {
       }
     }
     if (this.clock >= this.nextSpawn) {
-      const cap = boss ? 3 : Math.min(6, 4 + Math.floor(this.words / 20));
+      const cap = boss ? 3 : Math.min(6, 4 + Math.floor(this.words / 12));
       if (this.enemies.length < cap) {
         const roll = this.rand();
         const kind: EnemyKind = this.words >= 4 && roll > .82 ? 'armored' : this.words >= 2 && roll > .55 ? 'runner' : 'normal';
@@ -406,7 +409,7 @@ export class GameEngine implements EnginePort {
         else this.spawn(kind, side);
       }
       // Only spawn frequency ramps. Speed and visible-enemy caps stay bounded.
-      this.nextSpawn = this.clock + Math.max(4000, 6500 - this.words * 35);
+      this.nextSpawn = this.clock + spawnInterval(this.words);
       this.spawnActorSequence++;
     }
   }

@@ -151,7 +151,7 @@ Chọn từ chưa gặp ở bậc hiện tại trước, rồi bậc thấp hơn
 
 Tăng bậc chỉ ảnh hưởng lượt chọn từ tiếp theo. Không đổi câu đố đang nhìn thấy hoặc chuỗi từ đã giữ trước của quái giáp/Boss giữa chừng.
 
-Boss sinh tồn chỉ xuất hiện khi giữ đủ 9 từ dài ở bậc hiện tại hoặc thấp hơn, tránh buộc người mới giải từ khó sớm; thiếu thì hoãn Boss. Chế độ tập Boss cho phép lấy từ dài cao hơn bậc và thông báo rõ. Mọi reservation vẫn có tính nguyên tử, giữ chính sách không lặp và thắng khi cạn toàn bộ kho. Nhịp spawn và giới hạn quái giữ cơ chế hiện có; không tăng tốc di chuyển chỉ vì đổi bậc từ.
+Boss sinh tồn chỉ xuất hiện khi giữ đủ 9 từ dài ở bậc hiện tại hoặc thấp hơn, tránh buộc người mới giải từ khó sớm; thiếu thì hoãn Boss. Chế độ tập Boss cho phép lấy từ dài cao hơn bậc và thông báo rõ. Mọi reservation vẫn có tính nguyên tử, giữ chính sách không lặp và thắng khi cạn toàn bộ kho. Quái đầu tiên xuất hiện sau 4,5 giây; khoảng cách spawn bắt đầu 5,2 giây và giảm 40 ms mỗi từ, tối thiểu 2,8 giây. Giới hạn quái trên màn hình tăng thêm 1 sau mỗi 12 từ, tối đa 6 (playtest cho thấy người gõ đều tay không bị chạm trong 3 phút đầu). Không tăng tốc di chuyển chỉ vì đổi bậc từ.
 
 ## Phạm vi và kế hoạch
 

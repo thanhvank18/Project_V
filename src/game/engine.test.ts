@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BOSS_SLAM_RANGE, canTargetEnemy, ENEMY_SPEED, GameEngine, JAM_MS, PLAYER_BOUNDS, PLAYER_SPEED, PLAYER_X, STUN_MS, WORLD_WIDTH } from './engine';
+import { BOSS_SLAM_RANGE, canTargetEnemy, ENEMY_SPEED, FIRST_SPAWN_MS, GameEngine, spawnInterval, JAM_MS, PLAYER_BOUNDS, PLAYER_SPEED, PLAYER_X, STUN_MS, WORLD_WIDTH } from './engine';
 import { answersFor, createChallenge, lootChanceFor, PART_OF_SPEECH_LABELS, WORDS } from './vocabulary';
 import type { Enemy, Progress, RunSummary, Word, WordDifficulty } from './types';
 import { parseDictionary } from './dictionary';
@@ -718,10 +718,10 @@ describe('player movement and local world spawning', () => {
     const engine = playing();
     engine.enemies = [];
     engine.playerX = 3500;
-    engine.step(6500);
+    engine.step(FIRST_SPAWN_MS);
     expect(engine.enemies).toHaveLength(1);
     expect(Math.abs(engine.enemies[0].x - engine.playerX)).toBeCloseTo(720);
-    engine.step(6500);
+    engine.step(spawnInterval(0));
     expect(engine.enemies.some((enemy) => enemy.x < engine.playerX)).toBe(true);
     expect(engine.enemies.some((enemy) => enemy.x > engine.playerX)).toBe(true);
     expect(engine.enemies.every((enemy) => Math.abs(enemy.x - engine.playerX) <= 720)).toBe(true);
