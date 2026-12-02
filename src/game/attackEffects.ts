@@ -1,13 +1,18 @@
 import type Phaser from 'phaser';
 import type { AttackKind, EnemyKind, GameEvent } from './types';
 
-const GROUND = 490;
+const DEFAULT_ROW = 490;
+const FLATTEN = .6;
+type RowOf = (y: number) => number;
+const flatRow: RowOf = () => DEFAULT_ROW;
 const MAX_IMPACTS = 24;
 interface AttackImpact {
   kind: EnemyKind; x: number; targetX: number; contactX: number; contactY: number; hit: boolean; radius: number;
   phase: number; start: number; seed: number;
   attackKind?: AttackKind; laneFrom?: number; laneTo?: number;
   contactOnly?: boolean;
+  /** Projected ground rows: the attacker, the target and both ends of a charge lane. */
+  sourceRow: number; targetRow: number; laneFromRow: number; laneToRow: number;
 }
 
 /** Two shared drawing surfaces, bounded bursts, and no timers independent of the game clock. */
@@ -28,10 +33,14 @@ export class AttackEffects {
     this.foreground.clear();
   }
 
-  record(event: GameEvent, clock: number, targetPoint?: { x: number; y: number }): void {
+  record(event: GameEvent, clock: number, targetPoint?: { x: number; y: number }, rowOf: RowOf = flatRow): void {
     if (event.type !== 'attack-impact' || !event.enemyKind || event.x === undefined) return;
-    this.impacts.push({ kind: event.enemyKind, x: event.x, targetX: event.targetX ?? event.x,
-      contactX: targetPoint?.x ?? event.targetX ?? event.x, contactY: targetPoint?.y ?? GROUND - 65,
+    const sourceRow = event.y === undefined ? DEFAULT_ROW : rowOf(event.y);
+    const targetRow = event.targetY === undefined ? sourceRow : rowOf(event.targetY);
+    this.impacts.push({ sourceRow, targetRow,
+      laneFromRow: event.laneFromY === undefined ? sourceRow : rowOf(event.laneFromY),
+      laneToRow: event.laneToY === undefined ? targetRow : rowOf(event.laneToY), kind: event.enemyKind, x: event.x, targetX: event.targetX ?? event.x,
+      contactX: targetPoint?.x ?? event.targetX ?? event.x, contactY: targetPoint?.y ?? targetRow - 65,
       hit: event.hit === true, radius: event.radius ?? 0, phase: event.bossPhase ?? 1,
       start: clock, seed: event.enemyId ?? 0, attackKind: event.attackKind, laneFrom: event.laneFrom, laneTo: event.laneTo });
     if (this.impacts.length > MAX_IMPACTS) this.impacts.shift();
@@ -41,7 +50,7 @@ export class AttackEffects {
   recordContact(event: GameEvent, clock: number, point: { x: number; y: number }): void {
     if (event.type !== 'player-hurt') return;
     this.impacts.push({ kind: event.enemyKind ?? 'normal', x: event.sourceX ?? point.x, targetX: point.x,
-      contactX: point.x, contactY: point.y, hit: true, radius: 0, phase: event.bossPhase ?? 1,
+      contactX: point.x, contactY: point.y, sourceRow: point.y + 65, targetRow: point.y + 65, laneFromRow: point.y + 65, laneToRow: point.y + 65, hit: true, radius: 0, phase: event.bossPhase ?? 1,
       start: clock, seed: event.enemyId ?? 0, contactOnly: true });
     if (this.impacts.length > MAX_IMPACTS) this.impacts.shift();
   }
@@ -69,17 +78,19 @@ export class AttackEffects {
     const direction = to >= from ? 1 : -1, p = Math.min(1, age / 520), fade = (1 - p) ** 1.5;
     const width = Math.abs(to - from);
     g.lineStyle(reduced ? 2 : 4, impact.phase >= 3 ? 0xffa095 : 0xffcc89, fade * .8);
-    for (const dy of [-4, 8, 20]) g.lineBetween(from, GROUND + dy, to, GROUND + dy);
+    const fromRow = impact.laneFromRow, toRow = impact.laneToRow;
+    for (const dy of [-4, 8, 20]) g.lineBetween(from, fromRow + dy, to, toRow + dy);
     if (!reduced) for (let i = 0; i < Math.min(14, Math.ceil(width / 35)); i++) {
-      const x = from + direction * Math.min(width, i * 35);
-      g.fillStyle(0xf3c18c, fade * .6).fillRect(x, GROUND + 13 - p * 16, 5, 4);
+      const t = width ? Math.min(width, i * 35) / width : 0;
+      const x = from + direction * t * width, row = fromRow + (toRow - fromRow) * t;
+      g.fillStyle(0xf3c18c, fade * .6).fillRect(x, row + 13 - p * 16, 5, 4);
     }
   }
 
   private spell(impact: AttackImpact, age: number, reduced: boolean): void {
     const g = this.foreground, p = Math.min(1, age / 320), fade = (1 - p) ** 1.4;
     const x = impact.attackKind === 'summon' ? impact.x : impact.targetX;
-    const y = impact.attackKind === 'summon' ? GROUND - 12 : GROUND - 50;
+    const y = impact.attackKind === 'summon' ? impact.sourceRow - 12 : impact.targetRow - 50;
     const r = reduced ? 9 : 9 + p * 20;
     g.lineStyle(2, 0xe5b9f1, fade * .8).strokeEllipse(x, y, r * 2, r, 20);
     for (const side of [-1, 1]) g.fillStyle(0xc6a1ef, fade).fillRect(x + side * r, y - r * .3, 3, 7);
@@ -114,7 +125,7 @@ export class AttackEffects {
     const g = this.foreground;
     const p = Math.min(1, age / (reduced ? 180 : 280));
     const x = impact.contactX;
-    const y = impact.kind === 'tank' ? GROUND - 27 : impact.contactY;
+    const y = impact.kind === 'tank' && !impact.contactOnly ? impact.targetRow - 27 : impact.contactY;
     const radius = reduced ? 10 : 10 + Math.sin(Math.min(1, p * 2) * Math.PI / 2) * 17;
     const alpha = (1 - p) ** 1.4;
     g.fillStyle(0xfff1c4, alpha * 0.95).fillRect(x - 5, y - 5, 10, 10);
@@ -138,7 +149,7 @@ export class AttackEffects {
     const p = age / (reduced ? 240 : 820);
     const fade = (1 - p) ** 1.2;
     const radius = Math.max(0, impact.radius);
-    const x = impact.x;
+    const x = impact.x, GROUND = impact.sourceRow;
     const color = impact.phase === 3 ? 0xff8e73 : 0xffc780;
     // Cracks stay inside the same radius as the authoritative slam damage.
     for (const side of [-1, 1]) {
@@ -147,7 +158,7 @@ export class AttackEffects {
         const length = radius * (0.58 + branch * 0.16);
         for (let part = 1; part <= 4; part++) {
           const nextX = x + side * length * part / 4;
-          const nextY = GROUND + 5 + (branch - 1) * part * 5 + (part % 2 ? 5 : -2);
+          const nextY = GROUND + 5 + ((branch - 1) * radius * .25 * part / 4) * FLATTEN * 2 + (part % 2 ? 5 : -2);
           g.lineStyle(reduced ? 3 : 5, 0x1b242a, fade * 0.9).lineBetween(lastX, lastY, nextX, nextY);
           g.lineStyle(reduced ? 1 : 2, color, fade * 0.8).lineBetween(lastX, lastY - 1, nextX, nextY - 1);
           lastX = nextX; lastY = nextY;
@@ -155,16 +166,16 @@ export class AttackEffects {
       }
     }
     if (reduced) {
-      g.lineStyle(2, color, fade * 0.65).strokeEllipse(x, GROUND + 5, radius * 2, 32, 32);
+      g.lineStyle(2, color, fade * 0.65).strokeEllipse(x, GROUND + 5, radius * 2, radius * 2 * FLATTEN, 32);
       g.fillStyle(color, fade * 0.16).fillEllipse(x, GROUND + 5, 90, 18, 20);
       return;
     }
     const front = Math.min(1, age / 410);
     const spread = radius * (1 - (1 - front) ** 2);
     const waveAlpha = Math.max(0, 1 - age / 560);
-    g.lineStyle(7, 0x302e35, waveAlpha * 0.8).strokeEllipse(x, GROUND + 6, Math.max(8, spread * 2), 20 + front * 35, 40);
-    g.lineStyle(3, color, waveAlpha).strokeEllipse(x, GROUND + 3, Math.max(8, spread * 2), 18 + front * 35, 40);
-    g.lineStyle(1.5, 0xfff0c2, waveAlpha * 0.9).strokeEllipse(x, GROUND + 3, Math.max(5, spread * 1.8), 12 + front * 24, 40);
+    g.lineStyle(7, 0x302e35, waveAlpha * 0.8).strokeEllipse(x, GROUND + 6, Math.max(8, spread * 2), Math.max(8, spread * 2 * FLATTEN), 40);
+    g.lineStyle(3, color, waveAlpha).strokeEllipse(x, GROUND + 3, Math.max(8, spread * 2), Math.max(8, spread * 2 * FLATTEN), 40);
+    g.lineStyle(1.5, 0xfff0c2, waveAlpha * 0.9).strokeEllipse(x, GROUND + 3, Math.max(5, spread * 1.8), Math.max(5, spread * 1.8 * FLATTEN), 40);
     // A short central impact crown, then low rolling dust and ballistic pixel debris.
     const crown = Math.max(0, 1 - age / 230);
     for (let index = -2; index <= 2; index++) {

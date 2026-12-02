@@ -7,6 +7,8 @@ import { getHeroCharacter } from '../game/characterCatalog';
 import { getHeroCombat } from '../game/heroCombat';
 import { CombatStatus, HealthMeter } from './CombatFeedback';
 import { TargetClue } from './TargetClue';
+import { AchievementsPanel, LevelBadge, RunRewardCard } from './LearnerRewards';
+import { ActionDiamond, MENU_HOTKEYS, MenuBar, Minimap, RunStats, TimeOfDayBadge, ZoneObjective, type MenuAction } from './TopDownHud';
 import { DeckLeaderboard } from './DeckLeaderboard';
 import { HeroPicker } from './HeroPicker';
 import { GameHelp } from './GameHelp';
@@ -61,6 +63,8 @@ function Modal({ title, onClose, children, className = '' }: { title: string; on
   </dialog>;
 }
 
+const MOVEMENT_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+
 export function App({ initialProgress, wordBank = WORDS, customDeck, customPlayerName, onCreateMode, onDeckExpired }: { initialProgress: Progress; wordBank?: readonly Word[]; customDeck?: CustomDeck; customPlayerName?: string; onCreateMode?: () => void; onDeckExpired?: () => void }) {
   const { t, language, locale, setLanguage } = useLanguage();
   const [seenWords, setSeenWords] = useState(() => new Set([...Object.keys(initialProgress.seenWords ?? {}), ...Object.keys(initialProgress.words)]));
@@ -77,7 +81,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
   const [saveError, setSaveError] = useState(() => customDeck ? '' : getStorageWarning());
   const [settings, setSettings] = useState(() => { const s = readSettings(); return { muted: s.muted ?? false, reducedMotion: s.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)').matches, heroId: getHeroCharacter(s.heroId).id, musicVolume: s.musicVolume ?? 0.25, sfxVolume: s.sfxVolume ?? 0.6 }; });
   const [audioState, setAudioState] = useState<AudioState>({ title: '', index: 0, total: 0, playing: false, status: 'waiting' });
-  const [panel, setPanel] = useState<'help' | 'collection' | 'audio' | 'leaderboard' | null>(null);
+  const [panel, setPanel] = useState<'help' | 'collection' | 'audio' | 'leaderboard' | 'achievements' | null>(null);
   const [collectionQuery, setCollectionQuery] = useState('');
   const [collectionPos, setCollectionPos] = useState('');
   const [collectionLevel, setCollectionLevel] = useState('');
@@ -171,7 +175,11 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
   const start = (mode: 'survival' | 'boss') => { engine.setHero(settings.heroId); runtime.current?.setOptions({ ...settings, language }); setPanel(null); engine.start(mode); setSnapshot(engine.snapshot()); focusInput(); };
   const resume = () => { engine.resume(); setSnapshot(engine.snapshot()); focusInput(); };
   const home = () => { setPanel(null); engine.toMenu(); setSnapshot(engine.snapshot()); };
-  const showPanel = (value: 'help' | 'collection' | 'audio' | 'leaderboard') => { engine.pause(); setSnapshot(engine.snapshot()); setPanel(value); };
+  const showPanel = (value: 'help' | 'collection' | 'audio' | 'leaderboard' | 'achievements') => { engine.pause(); setSnapshot(engine.snapshot()); setPanel(value); };
+  const menuAction = (action: MenuAction) => {
+    if (action === 'pause') { engine.pause(); setSnapshot(engine.snapshot()); return; }
+    showPanel(action);
+  };
   const consume = (key: ItemKind) => { engine.useItem(key); setSnapshot(engine.snapshot()); focusInput(); };
   const interact = () => { engine.interactWorld?.(); setSnapshot(engine.snapshot()); focusInput(); };
   const toggleFavorite = useCallback((word: string) => {
@@ -180,33 +188,41 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
     setFavorites(next);
     if (!customDeck) setFavoriteWarning(saveWordFavorites(next) ? '' : 'Yêu thích chỉ được giữ trong phiên này vì trình duyệt chưa lưu được.');
   }, [favorites, customDeck]);
+  /** Arrow keys combine into one of eight directions; the most recent key wins on each axis. */
+  const applyMovement = () => {
+    const held = [...movementKeys.current];
+    const latest = (a: string, b: string) => held.lastIndexOf(a) > held.lastIndexOf(b) ? a : held.lastIndexOf(b) > held.lastIndexOf(a) ? b : '';
+    const horizontal = latest('ArrowLeft', 'ArrowRight');
+    const vertical = latest('ArrowUp', 'ArrowDown');
+    engine.setMovement(horizontal === 'ArrowLeft' ? -1 : horizontal === 'ArrowRight' ? 1 : 0,
+      vertical === 'ArrowUp' ? -1 : vertical === 'ArrowDown' ? 1 : 0);
+  };
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (panel) return;
     const current = engine.snapshot();
     if (current.phase !== 'playing') return;
     if (current.hp <= 0 && event.key !== 'Escape') { event.preventDefault(); return; }
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    if (MOVEMENT_KEYS.has(event.key)) {
       event.preventDefault();
       if (!event.repeat) {
         movementKeys.current.add(event.key);
-        engine.setMovement(event.key === 'ArrowLeft' ? -1 : 1);
+        applyMovement();
       }
       return;
     }
     if (event.nativeEvent.isComposing || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
-    if (event.key === 'Escape') { event.preventDefault(); engine.pause(); setSnapshot(engine.snapshot()); return; }
+    if (MENU_HOTKEYS[event.key]) { event.preventDefault(); menuAction(MENU_HOTKEYS[event.key]); return; }
     if (event.key === 'Enter') { event.preventDefault(); interact(); return; }
     if (event.key === 'Tab') { event.preventDefault(); engine.cycleTarget(event.shiftKey ? -1 : 1); setSnapshot(engine.snapshot()); return; }
     if (/^[1-4]$/.test(event.key)) { event.preventDefault(); consume(items[Number(event.key) - 1].key); return; }
     if (/^[a-z]$/i.test(event.key) || event.key === 'Backspace') { event.preventDefault(); engine.typeKey(event.key); setSnapshot(engine.snapshot()); }
   };
   const onKeyUp = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (!MOVEMENT_KEYS.has(event.key)) return;
     if (panel || engine.snapshot().phase !== 'playing') return;
     event.preventDefault();
     movementKeys.current.delete(event.key);
-    const remaining = [...movementKeys.current].at(-1);
-    engine.setMovement(remaining === 'ArrowLeft' ? -1 : remaining === 'ArrowRight' ? 1 : 0);
+    applyMovement();
   };
   const toggleFullscreen = async () => {
     try { if (document.fullscreenElement) await document.exitFullscreen(); else await stage.current?.requestFullscreen(); }
@@ -248,6 +264,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
       <p className="header-tagline">Learn English.<br /><strong>Live another day.</strong></p>
       <div className="header-actions">
         <LanguagePicker disabled={Boolean(customDeck) || Boolean(room.languagePending) || snapshot.phase !== 'menu' || room.status === 'connecting' || room.status === 'disconnected' || (room.status === 'lobby' && room.selfId !== room.hostId)} title={t(customDeck ? 'Ngôn ngữ do người tạo bộ câu hỏi chọn.' : room.status === 'lobby' && room.selfId !== room.hostId ? 'Chủ phòng chọn ngôn ngữ trước trận.' : 'Đổi ngôn ngữ trước khi bắt đầu trận.')} />
+        {!customDeck && <LevelBadge rewards={progress.rewards} onOpen={() => showPanel('achievements')} />}
         {customDeck ? <button className="text-button" onClick={() => showPanel('leaderboard')} aria-haspopup="dialog"><Trophy size={18} />{t('Bảng danh vọng')}</button> : <span className="record"><Trophy size={18} /><span>{t("Kỷ lục")}<strong>{progress.highScore.toLocaleString(locale)}</strong></span></span>}
         <button className="icon-button" onClick={() => setSettings(s => ({ ...s, muted: !s.muted }))} aria-pressed={settings.muted} aria-label={settings.muted ? t("Bật âm thanh") : t("Tắt âm thanh")} title={settings.muted ? t("Bật âm thanh") : t("Tắt âm thanh")}>{settings.muted ? <VolumeX size={20} /> : <Volume2 size={20} />}</button>
         <button className={`icon-button ${settings.reducedMotion ? 'selected' : ''}`} onClick={() => setSettings(s => ({ ...s, reducedMotion: !s.reducedMotion }))} aria-pressed={settings.reducedMotion} aria-label={t("Giảm chuyển động")} title={t("Giảm chuyển động")}><Sparkles size={20} /></button>
@@ -282,16 +299,11 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
 
         {playing && <>
           <div className="hud" aria-label={t("Trạng thái trận đấu")}>
-            <HealthMeter hp={snapshot.hp} maxHp={maxHp} />
-            <div className="time-block"><span>{t("SỐNG SÓT")}</span><strong>{formatTime(snapshot.elapsed)}</strong></div>
-            <div className="score-block"><span>{teamRun ? t("ĐIỂM ĐỘI") : t("ĐIỂM SỐ")}</span><strong>{snapshot.score.toLocaleString(locale)}</strong></div>
-            <div className={`combo-block ${snapshot.combo >= 3 ? 'hot' : ''}`}><Zap size={18} /><strong>{snapshot.combo}</strong><span>COMBO</span></div>
-            <button className="icon-button pause-button" onClick={() => { engine.pause(); setSnapshot(engine.snapshot()); }} aria-label={t("Tạm dừng")}><Pause size={20} /></button>
-          </div>
-          <div className={`hero-skill-hud ${snapshot.hero.activeRemaining > 0 ? 'active' : ''}`} aria-label={t("Kỹ năng {0}: {1}/{2} chữ đúng", [t(snapshot.hero.skillName), snapshot.hero.charge, snapshot.hero.threshold])}>
-            <div><Sparkles size={14} /><strong>{t(snapshot.hero.skillName)}</strong><span>{snapshot.hero.charge}/{snapshot.hero.threshold}</span></div>
-            <div className="hero-charge-track" role="progressbar" aria-label={t("Tích kỹ năng")} aria-valuemin={0} aria-valuemax={snapshot.hero.threshold} aria-valuenow={snapshot.hero.charge}><span style={{width: `${snapshot.hero.charge / snapshot.hero.threshold * 100}%`}} /></div>
-            <p>{snapshot.hero.activeRemaining > 0 ? t("Đang hiệu lực · {0}s", [(snapshot.hero.activeRemaining / 1000).toFixed(1)]) : t("Tự kích hoạt khi đủ chữ đúng")}</p>
+            <div className="hud-left"><HealthMeter hp={snapshot.hp} maxHp={maxHp} /><RunStats snapshot={snapshot} teamRun={teamRun} locale={locale} /></div>
+            <div className="hud-right">
+              <div className="map-cluster"><TimeOfDayBadge engine={engine} elapsed={snapshot.elapsed} reducedMotion={settings.reducedMotion} /><div className="minimap"><Minimap engine={engine} /></div></div>
+              <ZoneObjective snapshot={snapshot} />
+            </div>
           </div>
           {snapshot.momentum && snapshot.momentum.level > 0 && <div className="momentum-hud" aria-label={t("Nhịp hoàn hảo bậc {0}, điểm nhân {1}", [snapshot.momentum.level, snapshot.momentum.multiplier.toFixed(1)])}>
             <div><Zap size={14} /><strong>{t("NHỊP HOÀN HẢO")}</strong><span>{t("×")}{snapshot.momentum.multiplier.toFixed(1)}</span></div>
@@ -301,7 +313,6 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
           {snapshot.world?.nearby?.kind === 'healing-zone' && snapshot.world.healingProgress > 0 && <div className="world-healing" role="progressbar" aria-label={t("Giữ vị trí để hồi phục")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(snapshot.world.healingProgress * 100)}><Heart size={14} /><span>{t("Giữ vị trí để hồi phục")}</span><i style={{ width: `${snapshot.world.healingProgress * 100}%` }} /></div>}
           {snapshot.boss && <div className="boss-hud"><div><Skull size={16} /><strong>{(snapshot.boss.label && t(snapshot.boss.label)) || t("BOSS BẢO HỘ")}</strong><span>PHASE {snapshot.boss.phase}</span><span>{snapshot.boss.hp}/{snapshot.boss.maxHp}</span></div><div className="boss-hp-track"><span style={{ width: `${snapshot.boss.hp / snapshot.boss.maxHp * 100}%` }} /></div><div className="rage-line"><span>{t("CUỒNG NỘ")}</span><div><i style={{ width: `${snapshot.boss.rage}%` }} /></div></div></div>}
           <div className="combat-notice" role="status" aria-live="polite">{spectating ? t("Bạn đã gục. Đang theo dõi đồng đội chiến đấu.") : snapshot.notice}</div>
-          {!spectating && <p className="movement-help"><kbd>←</kbd><kbd>→</kbd><span>{t("Di chuyển")}</span></p>}
           <div className="typing-dock">
             <div className="target-heading"><span><Crosshair size={15} /> {snapshot.target ? t(snapshot.target.label || kindNames[snapshot.target.kind]) : spectating ? t("Đang theo dõi đồng đội") : t("Đang tìm mục tiêu")}</span><span>{snapshot.target ? <>{t(PART_OF_SPEECH_LABELS[snapshot.target.partOfSpeech])}{t(" · Bậc ")}{snapshot.target.learningLevel}</> : ''}{snapshot.locked && <b>{t(" · ĐÃ KHÓA")}</b>}</span></div>
             <TargetClue target={snapshot.target} />
@@ -314,10 +325,8 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
             <CombatStatus combat={snapshot.combat} hasTarget={Boolean(snapshot.target)} active={snapshot.phase === 'playing' && !spectating} />
             <div className="typing-bottom"><p id="typing-help"><kbd>Tab</kbd>{t(" đổi mục tiêu ")}<span>·</span> <kbd>⌫</kbd>{t(" xóa chữ ")}<span>·</span> <kbd>Esc</kbd>{t(" tạm dừng")}</p><span>{snapshot.words}{t(" từ ")}<span>·</span> {snapshot.kills} zombie</span></div>
           </div>
-          <div className="inventory" aria-label={t("Vật phẩm")}>
-            {items.map(item => <button key={item.key} className={`item-button ${snapshot.inventory[item.key] === 0 ? 'empty' : ''}`} title={t("{0}: {1} · Phím {2}", [t(item.name), t(item.help), item.number])} aria-label={t("{0}, còn {1}", [t(item.name), snapshot.inventory[item.key]])} disabled={snapshot.phase !== 'playing' || spectating || snapshot.inventory[item.key] === 0} onClick={() => consume(item.key)}><kbd>{item.number}</kbd><img src={`/art/items/${item.key}.png`} alt="" /><span>{snapshot.inventory[item.key]}</span></button>)}
-            {(snapshot.freezeRemaining > 0 || snapshot.boostRemaining > 0) && <div className="active-effect">{snapshot.freezeRemaining > 0 ? t("Đóng băng {0}s", [(snapshot.freezeRemaining / 1000).toFixed(1)]) : t("Tăng lực {0}s", [(snapshot.boostRemaining / 1000).toFixed(1)])}</div>}
-          </div>
+          <ActionDiamond snapshot={snapshot} items={items} disabled={snapshot.phase !== 'playing' || spectating} onUse={consume} />
+          <MenuBar onAction={menuAction} showAchievements={!customDeck} />
         </>}
         {snapshot.phase === 'countdown' && <div className="countdown"><span>{t("Sẵn sàng tiếp tục")}</span><strong>{Math.max(1, Math.ceil(snapshot.countdown / 1000))}</strong></div>}
         <div className="mobile-note"><Keyboard size={28} /><strong>{t("Cần một bàn phím để sống sót.")}</strong><p>{t("Bản thử này dành cho máy tính. Hãy mở trên màn hình rộng và dùng bàn phím để chơi.")}</p></div>
@@ -353,6 +362,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
       <button className="button secondary audio-mute" onClick={() => setSettings(current => ({ ...current, muted: !current.muted }))} aria-pressed={settings.muted}>{settings.muted ? <VolumeX size={18} /> : <Volume2 size={18} />}{settings.muted ? t("Bật âm thanh") : t("Tắt toàn bộ âm thanh")}</button>
       {settings.muted && <p className="audio-muted-note">{t("Âm thanh đang tắt. Hai mức âm lượng vẫn được giữ lại.")}</p>}
     </Modal>}
+    {panel === 'achievements' && !customDeck && <Modal title={t("Thành tựu học tập")} onClose={() => setPanel(null)} className="achievements-modal"><AchievementsPanel progress={progress} /></Modal>}
     {panel === 'help' && <Modal title={t("Sống sót bằng từ vựng")} onClose={() => setPanel(null)}><GameHelp /><button className="button primary" onClick={() => setPanel(null)}>{t("Đã hiểu")}</button></Modal>}
     {panel === 'leaderboard' && customDeck && <Modal title={customDeck.title} onClose={() => setPanel(null)} className="deck-leaderboard-modal">
       <DeckLeaderboard deckId={customDeck.id} currentRunId={room.leaderboard?.runId} refreshKey={room.leaderboard?.status} initialMode={teamRun ? 'coop' : 'solo'} />
@@ -380,6 +390,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
               : room.leaderboard?.status === 'unranked' ? 'Lượt chơi này không xếp hạng.' : 'Đang lưu kết quả lên bảng danh vọng…')}</p>
         <DeckLeaderboard deckId={customDeck.id} currentRunId={room.leaderboard?.runId} refreshKey={`${summary.id}:${room.leaderboard?.status ?? ''}`} initialMode={teamRun ? 'coop' : 'solo'} />
       </>}
+      {!customDeck && <RunRewardCard progress={progress} runId={summary.id} />}
       <h3>{t("Nhớ thêm vài từ")}</h3>
       <LearningPanel words={wordBank} results={summary.results} runReview {...learningActions} />
       {learningStatus}

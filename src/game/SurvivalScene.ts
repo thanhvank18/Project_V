@@ -12,9 +12,12 @@ import { getHeroSkill } from './heroSkills';
 import { getHeroCombat } from './heroCombat';
 import { GameAudio, type AudioState } from './GameAudio';
 import { audioCueForEvent } from './combatAudio';
-import { BOSS_SLAM_RANGE, canTargetEnemy, WORLD_WIDTH } from './engine';
-import { createWorldBackdrop } from './worldBackdrop';
-import { preloadSky, RotatingSky } from './RotatingSky';
+import { BOSS_SLAM_RANGE, canTargetEnemy, LICH_BURST_RADIUS, WORLD_WIDTH } from './engine';
+import { DISTRICTS, GROUND_TOP, groundRow, rowDepth, VIEW_WIDTH, WORLD_PIXEL_HEIGHT } from './worldLayout';
+import { createWorldBackdrop, createWorldProps, propOccludes, type WorldProp } from './worldBackdrop';
+import { timeOfDayAt } from './dayNight';
+import { GroundDetails } from './groundDetails';
+import { preloadSky } from './RotatingSky';
 import { CHARGE_RADIUS, RANGED_RADIUS } from './tacticalRules';
 import { PART_OF_SPEECH_LABELS } from './vocabulary';
 import type { Enemy, EnginePort, GameEvent, ItemKind, Snapshot, WorldObject } from './types';
@@ -39,6 +42,7 @@ interface EnemyView {
   born: number;
   dyingAt: number | null;
   lastX: number;
+  lastY: number;
   gaitPhase: number;
   lastKind: Enemy['kind'];
   labelWidth: number;
@@ -82,7 +86,12 @@ interface Pickup {
 type WorldView = Pick<EnemyView, 'label' | 'plate' | 'descriptor' | 'prompt' | 'meaning' | 'hint' | 'lastText'> & { caption: Phaser.GameObjects.Text };
 
 const PLAYER_X = 640;
-const GROUND = 490;
+export { GROUND_TOP, groundRow };
+const GROUND = groundRow(700);
+/** Screen row the camera keeps the hero on. */
+const HERO_SCREEN_ROW = 350;
+/** Screen row where the typing dock begins; bodies below it are hidden from view. */
+const DOCK_TOP = 540;
 const FONT = '"Be Vietnam Pro", Arial, sans-serif';
 const LABEL_PANEL_KEY = 'fantasy-label-panel';
 const KIND_COLORS = { normal: 0x94bd97, runner: 0xf8b86b, armored: 0xa5b1dc, tank: 0xff9f7b };
@@ -98,7 +107,10 @@ export class SurvivalScene extends Phaser.Scene {
   private hero!: Phaser.GameObjects.Sprite;
   private heroCharacter: CharacterDefinition;
   private world!: Phaser.GameObjects.Container;
-  private sky?: RotatingSky;
+  private props: WorldProp[] = [];
+  private nightTint?: Phaser.GameObjects.Rectangle;
+  private groundDetails?: GroundDetails;
+  private night = false;
   private dizziness!: Phaser.GameObjects.Graphics;
   private shields!: Phaser.GameObjects.Graphics;
   private hazards!: Phaser.GameObjects.Graphics;
@@ -114,7 +126,9 @@ export class SurvivalScene extends Phaser.Scene {
   private allies?: AlliedHeroes;
   private skillSequence = 0;
   private cameraX = 0;
+  private cameraY = 0;
   private lastPlayerX = 640;
+  private lastPlayerY = 700;
   private heroAction: Action | null = null;
   private heroFacing = 1;
   private heroGaitPhase = 0;
@@ -170,17 +184,18 @@ export class SurvivalScene extends Phaser.Scene {
     this.gameAudio = new GameAudio(this.onAudioState);
     this.gameAudio.configure(this.options);
     this.gameAudio.setPhase(this.engine.snapshot().phase);
-    this.sky = new RotatingSky(this);
     this.world = this.add.container(0, 0).setDepth(0);
     this.inWorld(createWorldBackdrop(this, this.options.language, (label, source) => this.districtLabels.push({ label, source })).setDepth(-3));
-    // A quiet vignette reserves contrast for the upper HUD and lower typing area.
-    this.inWorld(this.add.rectangle(WORLD_WIDTH / 2, 360, WORLD_WIDTH, 720, 0x0b1922, 0.12).setDepth(-2));
-    this.inWorld(this.add.rectangle(WORLD_WIDTH / 2, 57, WORLD_WIDTH, 114, 0x101c25, 0.28).setDepth(-1));
-    this.inWorld(this.add.rectangle(WORLD_WIDTH / 2, 640, WORLD_WIDTH, 160, 0x101c25, 0.63).setDepth(-1));
+    // A quiet wash keeps characters and labels brighter than the ground they stand on.
+    this.inWorld(this.add.rectangle(WORLD_WIDTH / 2, WORLD_PIXEL_HEIGHT / 2, WORLD_WIDTH, WORLD_PIXEL_HEIGHT, 0x0b1922, 0.14).setDepth(-2));
+    this.props = createWorldProps(this);
+    for (const prop of this.props) this.inWorld(prop.image);
+    // The sky is out of frame from above, so its hour now tints the whole view instead.
+    this.nightTint = this.add.rectangle(640, 360, 1280, 720, 0x0a1430, 0).setDepth(12);
     const heroShadow = characterShadow(this.heroCharacter);
-    this.heroShadow = this.inWorld(this.add.ellipse(this.engine.playerX, GROUND + 3, heroShadow.width, heroShadow.height, 0x07131a, 0.6).setDepth(2));
-    this.hero = this.inWorld(this.add.sprite(this.engine.playerX, GROUND, this.heroCharacter.actions.idle, 0).setOrigin(this.heroCharacter.originX, this.heroCharacter.originY).setScale(this.heroCharacter.displayScale).setDepth(10));
-    this.jamLight = this.inWorld(this.add.circle(this.engine.playerX + 25, GROUND - 115, 5, 0xff7975).setDepth(19).setVisible(false));
+    this.heroShadow = this.inWorld(this.add.ellipse(this.engine.playerX, this.heroRow() + 3, heroShadow.width, heroShadow.height, 0x07131a, 0.6).setDepth(2));
+    this.hero = this.inWorld(this.add.sprite(this.engine.playerX, this.heroRow(), this.heroCharacter.actions.idle, 0).setOrigin(this.heroCharacter.originX, this.heroCharacter.originY).setScale(this.heroCharacter.displayScale).setDepth(10));
+    this.jamLight = this.inWorld(this.add.circle(this.engine.playerX + 25, this.heroRow() - 115, 5, 0xff7975).setDepth(19).setVisible(false));
     this.lines = this.add.graphics().setDepth(15);
     this.reticle = this.inWorld(this.add.graphics().setDepth(16));
     this.bulletFx = this.inWorld(this.add.graphics().setDepth(17));
@@ -190,6 +205,7 @@ export class SurvivalScene extends Phaser.Scene {
     this.attackEffects = new AttackEffects(this, this.world);
     this.tacticalEffects = new TacticalWorldEffects(this, this.world);
     this.allies = new AlliedHeroes(this, this.world);
+    this.groundDetails = new GroundDetails(this, this.world);
     this.dizziness = this.add.graphics().setDepth(13);
     this.offscreenTarget = this.add.text(0, 382, '', { fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: '#f6d79d', stroke: '#172b36', strokeThickness: 4, resolution: 2 }).setOrigin(0.5).setDepth(21).setVisible(false);
     this.inWorld(this.add.rectangle(PLAYER_X, GROUND + 26, 2, 10, 0xf6c372, 0.8).setDepth(2));
@@ -239,7 +255,9 @@ export class SurvivalScene extends Phaser.Scene {
     const dt = Math.min(Math.max(delta, 0), 50);
     this.engine.step(dt);
     const snapshot = this.engine.snapshot();
-    this.sky?.render(this.engine.clock, this.options.reducedMotion);
+    const hour = timeOfDayAt(this.engine.clock, this.options.reducedMotion);
+    this.nightTint?.setFillStyle(hour.tint, hour.alpha);
+    this.night = hour.night;
     this.gameAudio?.setPhase(snapshot.phase);
     this.notifyElapsed += dt;
     if (this.engine.clock < this.lastEngineClock || (snapshot.phase === 'playing' && before.phase === 'menu') || (snapshot.phase === 'menu' && this.lastPhase !== 'menu')) this.resetVisuals();
@@ -247,10 +265,12 @@ export class SurvivalScene extends Phaser.Scene {
     this.lastEngineClock = this.engine.clock;
     if (snapshot.phase === 'playing' || snapshot.party && snapshot.phase === 'paused') {
       const desiredCamera = Phaser.Math.Clamp(this.engine.playerX - 640, 0, WORLD_WIDTH - 1280);
-      this.cameraX += (desiredCamera - this.cameraX) * (1 - Math.exp(-dt / 160));
+      const follow = 1 - Math.exp(-dt / 160);
+      this.cameraX += (desiredCamera - this.cameraX) * follow;
+      this.cameraY += (this.desiredCameraY() - this.cameraY) * follow;
     }
     if (snapshot.party || snapshot.phase !== 'paused' && snapshot.phase !== 'countdown') this.visualClock += dt;
-    this.allies?.render(snapshot.party?.players ?? [], snapshot.party?.selfId ?? '', this.engine.clock, GROUND, this.options.language);
+    this.allies?.render(snapshot.party?.players ?? [], snapshot.party?.selfId ?? '', this.engine.clock, groundRow, this.options.language);
     for (const event of this.engine.drainEvents()) this.handleEvent(event);
     this.renderHero(snapshot);
     this.renderEnemies(snapshot);
@@ -259,6 +279,10 @@ export class SurvivalScene extends Phaser.Scene {
     this.renderEffects();
     this.attackEffects.render(this.visualClock, this.options.reducedMotion);
     this.renderWorldEffects(snapshot);
+    this.fadeOccludingProps();
+    if (snapshot.phase === 'playing') this.groundDetails?.track(this.engine.playerX, this.heroRow(), this.visualClock);
+    const district = Math.max(0, Math.min(DISTRICTS.length - 1, Math.floor((this.cameraX + 640) / VIEW_WIDTH)));
+    this.groundDetails?.render(this.visualClock, this.cameraX, this.cameraY, district, this.night, this.options.reducedMotion);
     this.world.sort('depth');
     const menu = snapshot.phase === 'menu';
     for (const sprite of this.decoration) {
@@ -274,6 +298,7 @@ export class SurvivalScene extends Phaser.Scene {
   }
 
   private resetVisuals(): void {
+    this.groundDetails?.reset();
     for (const view of this.enemies.values()) this.destroyEnemy(view);
     this.enemies.clear();
     for (const letter of this.letters) this.destroyLetter(letter);
@@ -293,7 +318,9 @@ export class SurvivalScene extends Phaser.Scene {
     this.worldViews.clear();
     this.skillSequence = 0;
     this.cameraX = Phaser.Math.Clamp(this.engine.playerX - 640, 0, WORLD_WIDTH - 1280);
+    this.cameraY = this.desiredCameraY();
     this.lastPlayerX = this.engine.playerX;
+    this.lastPlayerY = this.playerY();
     this.bulletFx.clear(); this.impactFx.clear();
     this.heroCharacter = getHeroCharacter(this.options.heroId);
     this.hero.clearTint().setAlpha(1).setAngle(0).setScale(this.heroCharacter.displayScale).setFlipX(false);
@@ -318,12 +345,26 @@ export class SurvivalScene extends Phaser.Scene {
     return { key, start: this.visualClock, until: this.visualClock + duration, offset, priority, hold };
   }
 
+  private fadeOccludingProps(): void {
+    const heroX = this.engine.playerX, row = this.heroRow(), cull = this.cameraX - 200, cullRight = this.cameraX + 1480;
+    for (const prop of this.props) {
+      const visible = prop.placement.x > cull && prop.placement.x < cullRight;
+      prop.image.setVisible(visible);
+      if (visible) prop.image.setAlpha(propOccludes(prop, heroX, row) ? .42 : 1);
+    }
+  }
+
   private inWorld<T extends Phaser.GameObjects.GameObject>(object: T): T {
     this.world.add(object);
     return object;
   }
 
   private screenX(worldX: number): number { return worldX - this.cameraX; }
+  /** Screen row of a world-pixel row. */
+  private screenY(worldRow: number): number { return worldRow - this.cameraY; }
+  private playerY(): number { return this.engine.playerY ?? 700; }
+  private heroRow(): number { return groundRow(this.playerY()); }
+  private desiredCameraY(): number { return Phaser.Math.Clamp(this.heroRow() - HERO_SCREEN_ROW, 0, WORLD_PIXEL_HEIGHT - 720); }
 
   private paintSprite(sprite: Phaser.GameObjects.Sprite, key: string, elapsed: number, character: CharacterDefinition): void {
     this.setSpritePose(sprite, key, spriteFrame(key, elapsed), character);
@@ -343,12 +384,12 @@ export class SurvivalScene extends Phaser.Scene {
       this.heroShadow.setDisplaySize(shadow.width, shadow.height);
     }
     if (snapshot.party && snapshot.hp <= 0 && this.heroAction?.key !== this.heroCharacter.actions.death) this.heroAction = this.action(this.heroCharacter.actions.death, undefined, 0, true, true);
-    const travelled = Math.abs(this.engine.playerX - this.lastPlayerX);
+    const travelled = Math.hypot(this.engine.playerX - this.lastPlayerX, this.playerY() - this.lastPlayerY);
     const positionChanged = travelled > .1;
     if (positionChanged) this.heroLastMoveClock = this.engine.clock;
     const moving = snapshot.phase === 'playing' && (positionChanged || Boolean(snapshot.party) && this.engine.clock - this.heroLastMoveClock < 80);
     if (snapshot.party || snapshot.phase !== 'paused' && snapshot.phase !== 'countdown') this.heroWalking = moving;
-    if (moving && positionChanged) {
+    if (moving && positionChanged && Math.abs(this.engine.playerX - this.lastPlayerX) > .1) {
       this.heroFacing = this.engine.playerX < this.lastPlayerX ? -1 : 1;
     }
     this.heroGaitPhase = gaitPhaseAfterDistance(this.heroGaitPhase, travelled, 84, moving);
@@ -358,12 +399,14 @@ export class SurvivalScene extends Phaser.Scene {
     const hurt = snapshot.phase !== 'menu' && hurtAge >= 0 && hurtAge < 280 ? Math.sin(Math.PI * Math.min(1, hurtAge / 280)) : 0;
     const recoil = this.options.reducedMotion ? 0 : hurt;
     this.hero.x = this.engine.playerX - this.heroShotFacing * kick * 3 + this.heroHurtDirection * recoil * 9;
-    this.hero.y = GROUND - recoil * 3;
+    const row = this.heroRow();
+    this.hero.y = row - recoil * 3;
+    this.hero.setDepth(rowDepth(row));
     const scale = this.heroCharacter.displayScale;
     this.hero.setAngle(this.heroHurtDirection * recoil * 6).setScale(scale * (1 + recoil * 0.035), scale * (1 - recoil * 0.035));
-    this.heroShadow.x = this.engine.playerX;
-    this.jamLight.x = this.engine.playerX + (this.hero.flipX ? -25 : 25);
-    this.lastPlayerX = this.engine.playerX;
+    this.heroShadow.x = this.engine.playerX; this.heroShadow.y = row + 3;
+    this.jamLight.x = this.engine.playerX + (this.hero.flipX ? -25 : 25); this.jamLight.y = row - 115;
+    this.lastPlayerX = this.engine.playerX; this.lastPlayerY = this.playerY();
     if (this.heroAction && this.visualClock >= this.heroAction.until && !this.heroAction.hold) this.heroAction = null;
     const action = this.heroAction;
     const key = heroAnimationKey(this.heroWalking, action?.key, this.heroCharacter.actions, action?.priority);
@@ -379,8 +422,8 @@ export class SurvivalScene extends Phaser.Scene {
     const isBoss = enemy.kind === 'tank';
     const character = getEnemyCharacter(enemy.appearanceId, enemy.kind);
     const size = characterShadow(character);
-    const shadow = this.inWorld(this.add.ellipse(enemy.x, GROUND + 3, size.width, size.height, 0x07131a, 0.56).setDepth(3));
-    const sprite = this.inWorld(this.add.sprite(enemy.x, GROUND, character.actions.move, 0).setOrigin(character.originX, character.originY).setScale(character.displayScale).setDepth(8).setFlipX(enemy.x > this.engine.playerX));
+    const shadow = this.inWorld(this.add.ellipse(enemy.x, groundRow(enemy.y) + 3, size.width, size.height, 0x07131a, 0.56).setDepth(3));
+    const sprite = this.inWorld(this.add.sprite(enemy.x, groundRow(enemy.y), character.actions.move, 0).setOrigin(character.originX, character.originY).setScale(character.displayScale).setDepth(8).setFlipX(enemy.x > this.engine.playerX));
     const width = isBoss ? 260 : 238;
     const panel = this.add.nineslice(0, 0, LABEL_PANEL_KEY, undefined, width, 106, 6, 6, 6, 6);
     const plate = this.add.rectangle(0, 0, width, 106, 0x281a12, 0).setStrokeStyle(1, 0xbba078, 0.65);
@@ -391,7 +434,7 @@ export class SurvivalScene extends Phaser.Scene {
     const label = this.add.container(enemy.x, 290, [panel, plate, descriptor, prompt, meaning, hint]).setDepth(20);
     const protectedLabel = this.add.text(enemy.x, GROUND - (isBoss ? 207 : 128), '', { fontFamily: FONT, fontSize: '11px', fontStyle: 'bold', color: '#b8def3', stroke: '#172b3b', strokeThickness: 4, resolution: 2 }).setOrigin(0.5).setDepth(21).setVisible(false);
     const slamLabel = this.add.text(enemy.x, GROUND + 46, '', { fontFamily: FONT, fontSize: '11px', fontStyle: 'bold', color: '#ffd1a4', stroke: '#33242a', strokeThickness: 4, resolution: 2 }).setOrigin(0.5).setDepth(22).setVisible(false);
-    return { character, sprite, shadow, label, plate, descriptor, prompt, meaning, hint, protectedLabel, slamLabel, action: null, born: this.visualClock, dyingAt: null, lastX: enemy.x, gaitPhase: (enemy.id * 0.381966) % 1, lastKind: enemy.kind, labelWidth: width, lastText: '', flashUntil: 0, staggerStart: 0, staggerDuration: 0, staggerDirection: 1, freezeFrame: null, attackImpactStart: -1000, recoveryLastClock: this.visualClock, attackDirection: 1, attackOrigin: enemy.x, attackDuration: isBoss ? 1500 : 500 };
+    return { character, sprite, shadow, label, plate, descriptor, prompt, meaning, hint, protectedLabel, slamLabel, action: null, born: this.visualClock, dyingAt: null, lastX: enemy.x, lastY: enemy.y, gaitPhase: (enemy.id * 0.381966) % 1, lastKind: enemy.kind, labelWidth: width, lastText: '', flashUntil: 0, staggerStart: 0, staggerDuration: 0, staggerDirection: 1, freezeFrame: null, attackImpactStart: -1000, recoveryLastClock: this.visualClock, attackDirection: 1, attackOrigin: enemy.x, attackDuration: isBoss ? 1500 : 500 };
   }
 
   private beginDeath(view: EnemyView): void {
@@ -399,7 +442,7 @@ export class SurvivalScene extends Phaser.Scene {
     view.dyingAt = this.visualClock;
     view.action = this.action(view.character.actions.death);
     view.freezeFrame = null;
-    resetDeathPose(view.sprite, view.shadow, view.lastX, GROUND, view.character.displayScale);
+    resetDeathPose(view.sprite, view.shadow, view.lastX, groundRow(view.lastY), view.character.displayScale);
     view.label.setVisible(false);
     view.protectedLabel.setVisible(false);
     view.slamLabel.setVisible(false);
@@ -407,7 +450,7 @@ export class SurvivalScene extends Phaser.Scene {
 
   private reactToBossLayer(view: EnemyView, event: 'armor-break' | 'boss-phase'): void {
     view.flashUntil = this.visualClock + 180;
-    if (event === 'boss-phase' && !this.options.reducedMotion) this.addEffect('effects-ground-dust', view.lastX, GROUND - 7, 1.5);
+    if (event === 'boss-phase' && !this.options.reducedMotion) this.addEffect('effects-ground-dust', view.lastX, groundRow(view.lastY) - 7, 1.5);
   }
 
   private renderEnemies(snapshot: Snapshot): void {
@@ -435,10 +478,13 @@ export class SurvivalScene extends Phaser.Scene {
       let view = this.enemies.get(enemy.id);
       if (!view) { view = this.createEnemy(enemy); this.enemies.set(enemy.id, view); }
       if (view.dyingAt !== null) continue;
-      const travelled = Math.abs(enemy.x - view.lastX);
-      view.lastX = enemy.x;
+      const travelled = Math.hypot(enemy.x - view.lastX, enemy.y - view.lastY);
+      view.lastX = enemy.x; view.lastY = enemy.y;
+      const row = groundRow(enemy.y);
       view.sprite.x = enemy.x;
-      view.sprite.y = GROUND;
+      view.sprite.y = row;
+      view.sprite.setDepth(rowDepth(row));
+      view.shadow.y = row + 3;
       const living = snapshot.party?.players.filter(player => player.hp > 0);
       const aggroX = living?.length ? living.reduce((nearest, player) => Math.abs(player.x - enemy.x) < Math.abs(nearest.x - enemy.x) ? player : nearest).x : this.engine.playerX;
       view.sprite.setFlipX(enemy.x > aggroX);
@@ -450,10 +496,11 @@ export class SurvivalScene extends Phaser.Scene {
       const height = characterVisualHeight(character);
       const frozen = !isBoss && (snapshot.freezeRemaining > 0 || (enemy.freezeUntil ?? 0) > this.engine.clock);
       const slowed = !isBoss && (enemy.slowUntil ?? 0) > this.engine.clock;
-      const protectedByTank = enemy.state === 'alive' && !canTargetEnemy(this.engine.enemies, enemy, this.engine.playerX);
+      const protectedByTank = enemy.state === 'alive' && !canTargetEnemy(this.engine.enemies, enemy, this.engine.playerX, this.playerY());
       const screenEnemyX = this.screenX(enemy.x);
-      const onscreen = screenEnemyX > -70 && screenEnemyX < 1350;
-      view.protectedLabel.setVisible(protectedByTank && onscreen).setPosition(Phaser.Math.Clamp(screenEnemyX, 95, 1185), GROUND - height - 18);
+      const screenEnemyY = this.screenY(row);
+      const onscreen = screenEnemyX > -70 && screenEnemyX < 1350 && screenEnemyY > -20 && screenEnemyY < 760;
+      view.protectedLabel.setVisible(protectedByTank && onscreen).setPosition(Phaser.Math.Clamp(screenEnemyX, 95, 1185), screenEnemyY - height - 18);
       if (view.action && this.visualClock >= view.action.until) view.action = null;
       const defaultKey = character.actions.move;
       const attackKey = character.actions.attack;
@@ -550,37 +597,49 @@ export class SurvivalScene extends Phaser.Scene {
         const duration = view.attackDuration;
         const remaining = enemy.attackUntil - this.engine.clock;
         if (!this.tacticalEffects) this.drawSlamTelegraph(enemy, Phaser.Math.Clamp(1 - remaining / duration, 0, 1));
-        view.slamLabel.setText(enemy.attackKind === 'charge' ? this.text('XUNG PHONG · RA NGOÀI LÀN', 'CHARGE · LEAVE THE LANE') : this.text('ĐẬP ĐẤT · VÙNG ĐÃ KHÓA', 'SLAM · AREA LOCKED'));
-        view.slamLabel.setVisible(onscreen && (remaining > duration - 450 || remaining < 280)).setX(Phaser.Math.Clamp(this.screenX(enemy.attackTargetX ?? enemy.x), 160, 1120));
+        view.slamLabel.setText(enemy.bossVariant === 'lich' ? this.text('VÒNG PHÉP · BƯỚC RA NGOÀI', 'SOUL BURST · STEP OUT')
+          : enemy.attackKind === 'charge' ? this.text('XUNG PHONG · RA NGOÀI LÀN', 'CHARGE · LEAVE THE LANE') : this.text('ĐẬP ĐẤT · VÙNG ĐÃ KHÓA', 'SLAM · AREA LOCKED'));
+        view.slamLabel.setVisible(onscreen && (remaining > duration - 450 || remaining < 280))
+          .setPosition(Phaser.Math.Clamp(this.screenX(enemy.attackTargetX ?? enemy.x), 160, 1120), this.screenY(groundRow(enemy.attackTargetY ?? enemy.y)) + 46);
       }
       if (!onscreen && !target) continue;
-      if (!onscreen && target) {
-        this.offscreenTarget.setVisible(true).setX(screenEnemyX < 0 ? 151 : 1129).setText(screenEnemyX < 0 ? this.text('← Mục tiêu ở bên trái', '← Target to the left') : this.text('Mục tiêu ở bên phải →', 'Target to the right →'));
+      // A body whose upper half sits under the typing dock counts as off-screen for the pointer.
+      const hiddenByDock = screenEnemyY - height / 2 > DOCK_TOP;
+      if ((!onscreen || hiddenByDock) && target) {
+        const left = screenEnemyX < 0, right = screenEnemyX > 1280, up = screenEnemyY < DOCK_TOP / 2;
+        const arrow = left ? this.text('← Mục tiêu ở bên trái', '← Target to the left') : right ? this.text('Mục tiêu ở bên phải →', 'Target to the right →')
+          : up ? this.text('↑ Mục tiêu ở phía trên', '↑ Target above') : this.text('↓ Mục tiêu ở phía dưới', '↓ Target below');
+        this.offscreenTarget.setVisible(true).setPosition(left ? 151 : right ? 1129 : Phaser.Math.Clamp(screenEnemyX, 151, 1129), left || right ? 382 : up ? 150 : 560).setText(arrow);
       }
-      labelRequests.push({ id: enemy.id, width: view.labelWidth, desiredX: screenEnemyX, boss: isBoss, selected: target });
+      labelRequests.push({ id: enemy.id, width: view.labelWidth, desiredX: screenEnemyX, desiredY: screenEnemyY - height - 67, boss: isBoss, selected: target });
       if (target) {
         this.reticle.lineStyle(2, 0xf6c372, 1);
-        this.reticle.strokeEllipse(enemy.x, GROUND + 7, isBoss ? 165 : 85, 21);
+        this.reticle.strokeEllipse(enemy.x, row + 7, isBoss ? 165 : 85, 21);
         this.reticle.fillStyle(0xf6c372, 1);
-        this.reticle.fillTriangle(enemy.x - 6, GROUND + 34, enemy.x + 6, GROUND + 34, enemy.x, GROUND + 24);
+        this.reticle.fillTriangle(enemy.x - 6, row + 34, enemy.x + 6, row + 34, enemy.x, row + 24);
         this.reticle.fillStyle(0xf6c372, 0.13);
-        this.reticle.fillEllipse(enemy.x, GROUND + 7, isBoss ? 165 : 85, 21);
+        this.reticle.fillEllipse(enemy.x, row + 7, isBoss ? 165 : 85, 21);
       }
       if (stunned) {
         this.reticle.lineStyle(2, 0xffddb0, 0.8);
-        this.reticle.lineBetween(enemy.x - 14, GROUND - height - 4, enemy.x - 9, GROUND - height - 11);
-        this.reticle.lineBetween(enemy.x + 8, GROUND - height - 8, enemy.x + 13, GROUND - height - 3);
+        this.reticle.lineBetween(enemy.x - 14, row - height - 4, enemy.x - 9, row - height - 11);
+        this.reticle.lineBetween(enemy.x + 8, row - height - 8, enemy.x + 13, row - height - 3);
       }
     }
     this.prepareWorldLabels(snapshot, labelRequests);
-    const included = labelRequests.sort((a, b) => Number(b.selected) - Number(a.selected) || Number(b.boss) - Number(a.boss)).slice(0, 6);
+    // Off-screen enemies would pile their labels at the screen edge; keep only the target, the Boss and two more.
+    let offscreen = 0;
+    const included = labelRequests.sort((a, b) => Number(b.selected) - Number(a.selected) || Number(b.boss) - Number(a.boss))
+      .filter(request => request.selected || request.boss || (request.desiredX > 0 && request.desiredX < 1280) || offscreen++ < 2).slice(0, 6);
     const labelIds = new Set(included.map(request => request.id));
     for (const [id, view] of this.enemies) if (!labelIds.has(id)) view.label.setVisible(false);
-    for (const placement of layoutEnemyLabels(included, !!snapshot.boss)) {
+    const heroHeight = characterVisualHeight(this.heroCharacter), heroScreenRow = this.screenY(this.heroRow());
+    const heroBox = { x: this.screenX(this.engine.playerX), y: heroScreenRow - heroHeight / 2, width: 90, height: heroHeight + 10 };
+    for (const placement of layoutEnemyLabels(included, !!snapshot.boss, [heroBox])) {
       if (placement.id < 0) {
         this.worldViews.get(-placement.id)?.label.setPosition(placement.x, placement.y);
         const object = this.engine.worldObjects?.find(candidate => candidate.id === -placement.id);
-        if (object) this.lines.lineStyle(2, 0xf6c372, .7).lineBetween(placement.x, placement.y + 53, this.screenX(object.x), GROUND - 48);
+        if (object) this.lines.lineStyle(2, 0xf6c372, .7).lineBetween(placement.x, placement.y + 53, this.screenX(object.x), this.screenY(groundRow(object.y)) - 48);
         continue;
       }
       const view = this.enemies.get(placement.id)!;
@@ -590,7 +649,7 @@ export class SurvivalScene extends Phaser.Scene {
         const target = enemy.id === this.engine.targetId;
         this.lines.lineStyle(target ? 2 : 1, target ? 0xf6c372 : 0x9ab0b6, target ? 0.65 : 0.22);
         this.lines.beginPath(); this.lines.moveTo(placement.x, placement.y + 53);
-        this.lines.lineTo(Phaser.Math.Clamp(this.screenX(enemy.x), 12, 1268), GROUND - characterVisualHeight(view.character) - 4);
+        this.lines.lineTo(Phaser.Math.Clamp(this.screenX(enemy.x), 12, 1268), this.screenY(groundRow(enemy.y)) - characterVisualHeight(view.character) - 4);
         this.lines.strokePath();
       }
     }
@@ -605,7 +664,7 @@ export class SurvivalScene extends Phaser.Scene {
     const meaning = this.add.text(0, 12, '', { fontFamily: FONT, fontSize: '13px', color: '#ead8b4', align: 'center', wordWrap: { width: width - 24, useAdvancedWrap: true }, maxLines: 2, resolution: 2 }).setOrigin(.5);
     const hint = this.add.text(0, 35, '', { fontFamily: FONT, fontSize: '12px', color: '#f6c372', resolution: 2 }).setOrigin(.5);
     const label = this.add.container(0, 292, [panel, plate, descriptor, prompt, meaning, hint]).setDepth(20).setVisible(false);
-    const caption = this.inWorld(this.add.text(object.x, GROUND + 34, '', { fontFamily: FONT, fontSize: '11px', fontStyle: 'bold', color: '#ead8b4', stroke: '#281a12', strokeThickness: 4, resolution: 2 }).setOrigin(.5).setDepth(21));
+    const caption = this.inWorld(this.add.text(object.x, groundRow(object.y) + 34, '', { fontFamily: FONT, fontSize: '11px', fontStyle: 'bold', color: '#ead8b4', stroke: '#281a12', strokeThickness: 4, resolution: 2 }).setOrigin(.5).setDepth(21));
     return { label, plate, descriptor, prompt, meaning, hint, caption, lastText: '' };
   }
 
@@ -618,9 +677,10 @@ export class SurvivalScene extends Phaser.Scene {
       let view = this.worldViews.get(object.id);
       if (!view) { view = this.createWorldView(object); this.worldViews.set(object.id, view); }
       const selected = snapshot.target?.worldObjectId === object.id && snapshot.target.kind === 'barrel';
-      const sx = this.screenX(object.x), nearby = snapshot.world?.nearby?.id === object.id;
+      const sx = this.screenX(object.x), sy = this.screenY(groundRow(object.y)), nearby = snapshot.world?.nearby?.id === object.id;
       const usable = object.kind !== 'barrel' || object.state !== 'used';
-      view.caption.setVisible(sx > 0 && sx < 1280 && !selected && usable);
+      view.caption.setVisible(sx > 0 && sx < 1280 && (object.kind === 'gate' || sy > 0 && sy < 720) && !selected && usable);
+      if (object.kind === 'gate') view.caption.y = Phaser.Math.Clamp(this.heroRow() + 34, GROUND_TOP + 40, WORLD_PIXEL_HEIGHT - 60);
       const name = object.kind === 'barrel' ? (object.state === 'active' ? this.text('Thùng nổ · Tab để chọn', 'Explosive barrel · Tab to select') : this.text('Thùng nổ · chưa sẵn sàng', 'Explosive barrel · not ready')) : object.kind === 'gate' ? (object.state === 'closed' ? this.text('Cổng đóng', 'Gate closed') : this.text('Cổng mở', 'Gate open')) : this.text(`Trạm hồi phục · ${object.charges} lượt`, `Healing station · ${object.charges} charges`);
       view.caption.setText(`${name}${nearby && object.kind === 'gate' ? ' · Enter' : ''}`);
       view.label.setVisible(selected);
@@ -635,7 +695,7 @@ export class SurvivalScene extends Phaser.Scene {
       view.prompt.y = isFill || isMeaning ? -5 : -20;
       view.meaning.setText(isFill || isMeaning ? '' : shortMeaning);
       view.hint.setText(target.hint);
-      requests.push({ id: -object.id, width: 238, desiredX: sx, boss: false, selected: true });
+      requests.push({ id: -object.id, width: 238, desiredX: sx, desiredY: sy - 115, boss: false, selected: true });
     }
   }
 
@@ -645,16 +705,20 @@ export class SurvivalScene extends Phaser.Scene {
     for (const enemy of this.engine.enemies) {
       if (enemy.state !== 'alive') continue;
       const view = this.enemies.get(enemy.id);
-      roles.push({ x: enemy.x, role: enemy.role ?? 'melee', height: characterVisualHeight(view?.character ?? getEnemyCharacter(enemy.appearanceId, enemy.kind)), direction: enemy.x >= this.engine.playerX ? -1 : 1, formationId: enemy.formationId });
+      roles.push({ x: enemy.x, y: groundRow(enemy.y), role: enemy.role ?? 'melee', height: characterVisualHeight(view?.character ?? getEnemyCharacter(enemy.appearanceId, enemy.kind)), direction: enemy.x >= this.engine.playerX ? -1 : 1, formationId: enemy.formationId });
       const kind = enemy.attackKind ?? (enemy.kind === 'tank' ? 'slam' : 'melee');
       if (enemy.attackUntil <= this.engine.clock || kind === 'melee') continue;
-      telegraphs.push({ kind, x: enemy.attackStartX ?? enemy.x, targetX: enemy.attackTargetX ?? enemy.x,
-        from: enemy.attackStartX ?? enemy.x, to: enemy.attackTargetX ?? enemy.x,
-        radius: kind === 'charge' ? CHARGE_RADIUS : kind === 'ranged' ? RANGED_RADIUS : BOSS_SLAM_RANGE,
-        phase: enemy.bossPhase, progress: Phaser.Math.Clamp(1 - (enemy.attackUntil - this.engine.clock) / (view?.attackDuration ?? 1500), 0, 1) });
+      const progress = Phaser.Math.Clamp(1 - (enemy.attackUntil - this.engine.clock) / (view?.attackDuration ?? 1500), 0, 1);
+      // The Lich locks several burst centres; each gets its own ground marker.
+      const centres = enemy.attackTargets ?? [{ x: enemy.attackTargetX ?? enemy.x, y: enemy.attackTargetY ?? enemy.y }];
+      for (const centre of centres) telegraphs.push({ kind, x: enemy.attackStartX ?? enemy.x, targetX: centre.x,
+        from: enemy.attackStartX ?? enemy.x, to: centre.x,
+        y: groundRow(enemy.attackStartY ?? enemy.y), targetY: groundRow(centre.y),
+        radius: kind === 'charge' ? CHARGE_RADIUS : enemy.bossVariant === 'lich' ? LICH_BURST_RADIUS : kind === 'ranged' ? RANGED_RADIUS : BOSS_SLAM_RANGE,
+        phase: enemy.bossPhase, progress });
     }
     this.tacticalEffects?.render(this.visualClock, this.options.reducedMotion, snapshot.phase === 'menu' ? [] : this.engine.worldObjects ?? [],
-      snapshot.phase === 'menu' ? [] : telegraphs, snapshot.phase === 'menu' ? [] : roles, this.cameraX, snapshot.target?.worldObjectId);
+      snapshot.phase === 'menu' ? [] : telegraphs, snapshot.phase === 'menu' ? [] : roles, this.cameraX, snapshot.target?.worldObjectId, groundRow, this.heroRow());
   }
 
   private handleEvent(event: GameEvent): void {
@@ -665,6 +729,9 @@ export class SurvivalScene extends Phaser.Scene {
     const enemy = this.engine.enemies.find(item => item.id === event.enemyId);
     const view = event.enemyId !== undefined ? this.enemies.get(event.enemyId) : undefined;
     const x = event.x ?? enemy?.x ?? view?.lastX ?? this.engine.playerX;
+    // World-pixel row of the event's ground point.
+    const row = groundRow(event.y ?? enemy?.y ?? view?.lastY ?? this.playerY());
+    const actorRow = groundRow(actor?.y ?? this.playerY());
     const cue = audioCueForEvent(event, actor?.heroId ?? this.heroCharacter.id);
     const soundX = event.type === 'shot' ? event.sourceX ?? actor?.x ?? this.engine.playerX : x;
     if (cue) this.gameAudio?.play(cue, { pan: Phaser.Math.Clamp((soundX - this.engine.playerX) / 640, -0.7, 0.7), momentum: ownEvent ? snapshot.momentum?.level ?? 0 : 0 });
@@ -672,6 +739,7 @@ export class SurvivalScene extends Phaser.Scene {
       const momentum = ownEvent ? snapshot.momentum?.level ?? 0 : 0;
       const firingCharacter = ownEvent ? this.heroCharacter : getHeroCharacter(event.heroId ?? actor?.heroId);
       const sourceX = event.sourceX ?? actor?.x ?? this.engine.playerX;
+      const sourceRow = groundRow(event.sourceY ?? actor?.y ?? this.playerY());
       const sign = x < sourceX ? -1 : 1;
       if (ownEvent && Math.abs(this.engine.playerX - this.lastPlayerX) <= 0.1) this.heroFacing = sign;
       const shootKey = firingCharacter.actions.attack;
@@ -680,21 +748,21 @@ export class SurvivalScene extends Phaser.Scene {
       if (ownEvent && this.visualClock - this.heroHurtStart >= 180) this.heroAction = this.action(shootKey, shootTiming.duration, shootTiming.offset);
       if (ownEvent) { this.heroShotFacing = sign; this.heroKickStart = this.visualClock; }
       const glyphStyle = { fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: event.effective === false ? '#bdd1c4' : momentum >= 3 ? '#ffe197' : '#fff3be', stroke: '#1b3033', strokeThickness: 4, resolution: 2 };
-      const origin = projectileOrigin(sourceX, GROUND, sign, firingCharacter.displayScale, shootAsset?.projectileOffset);
+      const origin = projectileOrigin(sourceX, sourceRow, sign, firingCharacter.displayScale, shootAsset?.projectileOffset);
       const glyph = this.inWorld(this.add.text(origin.x, origin.y, event.glyph ?? '', glyphStyle).setOrigin(0.5).setDepth(18));
       const ghosts = [0.2, 0.09].map(alpha => this.inWorld(this.add.text(glyph.x, glyph.y, event.glyph ?? '', glyphStyle).setOrigin(0.5).setDepth(17).setAlpha(alpha)));
       const firedAt = event.firedAt ?? this.engine.clock;
       const targetCharacter = view?.character ?? getEnemyCharacter(enemy?.appearanceId, enemy?.kind ?? 'normal');
-      const contact = event.worldObjectId !== undefined ? { x, y: GROUND - 26 } : characterHitPoint(x, GROUND, targetCharacter, -sign);
+      const contact = event.worldObjectId !== undefined ? { x, y: row - 26 } : characterHitPoint(x, row, targetCharacter, -sign);
       this.letters.push({ heroId: firingCharacter.id, playerId: event.playerId, targetCharacter, object: glyph, ghosts, shotId: event.shotId, enemyId: event.enemyId ?? -1, worldObjectId: event.worldObjectId, momentum, start: firedAt, impactAt: event.impactAt ?? firedAt + (event.duration ?? 220), x0: glyph.x, y0: glyph.y, x1: contact.x, y1: contact.y, effective: event.effective !== false });
       this.addEffect('effects-letter-impact', glyph.x, glyph.y, 0.25, sign < 0);
     } else if (event.type === 'jam') {
-      if (ownEvent) { this.heroAction = this.action(this.heroCharacter.actions.idle, 300, 0, true); this.float(this.text('CẠCH!', 'JAMMED!'), this.engine.playerX + (this.hero.flipX ? -80 : 80), GROUND - 95, '#ff9b88', 500); }
+      if (ownEvent) { this.heroAction = this.action(this.heroCharacter.actions.idle, 300, 0, true); this.float(this.text('CẠCH!', 'JAMMED!'), this.engine.playerX + (this.hero.flipX ? -80 : 80), this.heroRow() - 95, '#ff9b88', 500); }
     } else if (event.type === 'hit' || event.type === 'world-hit') {
       // Resolve the matching projectile on the authoritative engine hit, never by animation callback.
       const shot = this.letters.find(letter => (!event.playerId || letter.playerId === event.playerId) && (event.shotId !== undefined ? letter.shotId === event.shotId : letter.enemyId === event.enemyId && letter.object.text === event.glyph));
       const character = shot?.targetCharacter ?? view?.character ?? getEnemyCharacter(enemy?.appearanceId, enemy?.kind ?? 'normal');
-      const contact = event.worldObjectId !== undefined ? { x, y: GROUND - 26 } : characterHitPoint(x, GROUND, character, x > (shot?.x0 ?? actor?.x ?? this.engine.playerX) ? -1 : 1);
+      const contact = event.worldObjectId !== undefined ? { x, y: row - 26 } : characterHitPoint(x, row, character, x > (shot?.x0 ?? actor?.x ?? this.engine.playerX) ? -1 : 1);
       if (shot) {
         shot.object.setPosition(contact.x, contact.y);
         this.destroyLetter(shot);
@@ -713,21 +781,21 @@ export class SurvivalScene extends Phaser.Scene {
     } else if (event.type === 'enemy-death' || event.type === 'boss-defeat') {
       if (view) {
         this.beginDeath(view);
-        if (!this.options.reducedMotion) this.addEffect('effects-ground-dust', x, GROUND - 7, characterVisualHeight(view.character) / 90);
+        if (!this.options.reducedMotion) this.addEffect('effects-ground-dust', x, row - 7, characterVisualHeight(view.character) / 90);
       }
-      this.float(event.type === 'boss-defeat' ? this.text('BOSS ĐÃ HẠ!', 'BOSS DEFEATED!') : this.text('CHÍNH XÁC!', 'CORRECT!'), x, GROUND - (event.type === 'boss-defeat' ? 205 : 130), '#a9ead2', 800);
+      this.float(event.type === 'boss-defeat' ? this.text('BOSS ĐÃ HẠ!', 'BOSS DEFEATED!') : this.text('CHÍNH XÁC!', 'CORRECT!'), x, row - (event.type === 'boss-defeat' ? 205 : 130), '#a9ead2', 800);
       if (event.type === 'boss-defeat') this.heroAction = this.action(this.heroCharacter.actions.idle);
     } else if (event.type === 'armor-break') {
       if (view?.lastKind === 'tank') this.reactToBossLayer(view, event.type);
       else if (view) view.action = this.action(view.character.actions.hurt);
-      this.float(view?.lastKind === 'tank' ? this.text('PHÁ LỚP', 'LAYER BROKEN') : this.text('VỠ GIÁP', 'ARMOR BROKEN'), x, GROUND - 155, '#c4c5f6', 650);
+      this.float(view?.lastKind === 'tank' ? this.text('PHÁ LỚP', 'LAYER BROKEN') : this.text('VỠ GIÁP', 'ARMOR BROKEN'), x, row - 155, '#c4c5f6', 650);
     } else if (event.type === 'player-hurt') {
       if (ownEvent) { this.heroAction = this.action(this.heroCharacter.actions.hurt, undefined, 0, true); this.shakeStart = this.visualClock; this.heroHurtStart = this.visualClock; this.heroHurtDirection = (event.x ?? this.engine.playerX) >= (event.sourceX ?? this.engine.playerX - 1) ? 1 : -1; }
-      this.attackEffects.recordContact(event, this.visualClock, characterHitPoint(event.x ?? actor?.x ?? this.engine.playerX, GROUND, ownEvent ? this.heroCharacter : getHeroCharacter(actor?.heroId), this.heroFacing));
-      this.float(event.damage !== undefined ? `−${event.damage} HP` : '− HP', event.x ?? this.engine.playerX, GROUND - 150, '#ff9c8e', 650);
+      this.attackEffects.recordContact(event, this.visualClock, characterHitPoint(event.x ?? actor?.x ?? this.engine.playerX, groundRow(event.y ?? actor?.y ?? this.playerY()), ownEvent ? this.heroCharacter : getHeroCharacter(actor?.heroId), this.heroFacing));
+      this.float(event.damage !== undefined ? `−${event.damage} HP` : '− HP', event.x ?? this.engine.playerX, groundRow(event.y ?? this.playerY()) - 150, '#ff9c8e', 650);
     } else if (event.type === 'boss-phase') {
       if (view) this.reactToBossLayer(view, event.type);
-      this.float(this.text('CUỒNG NỘ!', 'ENRAGED!'), x, GROUND - 240, '#ffa58d', 900);
+      this.float(this.text('CUỒNG NỘ!', 'ENRAGED!'), x, row - 240, '#ffa58d', 900);
     } else if (event.type === 'hero-skill') {
       const character = getHeroCharacter(event.heroId ?? this.heroCharacter.id);
       const skill = getHeroSkill(character.id);
@@ -736,25 +804,26 @@ export class SurvivalScene extends Phaser.Scene {
         const targetCharacter = this.enemies.get(target.enemyId)?.character
           ?? this.letters.find(letter => letter.enemyId === target.enemyId)?.targetCharacter
           ?? getEnemyCharacter(actor?.appearanceId, actor?.kind ?? 'normal');
-        const point = characterHitPoint(target.x, GROUND, targetCharacter, target.x > x ? -1 : 1);
+        const point = characterHitPoint(target.x, groundRow(target.y ?? actor?.y ?? this.playerY()), targetCharacter, target.x > x ? -1 : 1);
         return { enemyId: target.enemyId, x: point.x, y: point.y };
       });
       this.heroAttackEffects.emitSkill({
-        heroId: character.id, x, y: GROUND, at: this.visualClock, id: ++this.skillSequence,
+        heroId: character.id, x, y: row, at: this.visualClock, id: ++this.skillSequence,
         direction: (event.targetX ?? x + this.heroFacing) >= x ? 1 : -1,
         height: characterVisualHeight(character), visualKind: event.visualKind ?? skill.visualKind,
-        targetX: event.targetX, radius: event.radius, duration: event.duration, targets,
+        targetX: event.targetX, targetY: event.targetY !== undefined ? groundRow(event.targetY) : undefined, radius: event.radius, duration: event.duration, targets,
       });
-      this.float(event.skillPhase === 'block' ? this.text('CHẶN ĐÒN!', 'BLOCKED!') : localizeText(skill.name, this.options.language ?? 'vi'), x, GROUND - characterVisualHeight(character) - 22, skill.color, 850);
+      this.float(event.skillPhase === 'block' ? this.text('CHẶN ĐÒN!', 'BLOCKED!') : localizeText(skill.name, this.options.language ?? 'vi'), x, row - characterVisualHeight(character) - 22, skill.color, 850);
     } else if (event.type === 'attack') {
       if (view) {
         view.attackDuration = event.duration ?? 500;
         view.action = this.action(view.character.actions.attack, view.attackDuration);
       }
-      if (view?.lastKind === 'tank') this.float(this.text('CẨN THẬN!', 'WATCH OUT!'), x, GROUND - 235, '#ffa58d', 550);
+      if (view?.lastKind === 'tank') this.float(this.text('CẨN THẬN!', 'WATCH OUT!'), x, row - 235, '#ffa58d', 550);
     } else if (event.type === 'attack-impact') {
-      const heroContact = characterHitPoint(event.targetX ?? this.engine.playerX, GROUND, ownEvent ? this.heroCharacter : getHeroCharacter(actor?.heroId), this.heroFacing);
-      this.attackEffects.record(snapshot.party || event.attackKind ? { ...event, hit: false } : event, this.visualClock, heroContact);
+      const heroContact = characterHitPoint(event.targetX ?? this.engine.playerX, groundRow(event.targetY ?? this.playerY()), ownEvent ? this.heroCharacter : getHeroCharacter(actor?.heroId), this.heroFacing);
+      this.attackEffects.record(snapshot.party || event.attackKind ? { ...event, hit: false } : event, this.visualClock, heroContact, groundRow);
+      for (const extra of event.targets?.slice(1) ?? []) this.attackEffects.record({ ...event, targetX: extra.x, targetY: extra.y, hit: false }, this.visualClock, undefined, groundRow);
       if (view) {
         view.attackImpactStart = this.visualClock;
         view.recoveryLastClock = this.visualClock;
@@ -765,26 +834,26 @@ export class SurvivalScene extends Phaser.Scene {
         this.setSpritePose(view.sprite, attackKey, attackContactFrame(SPRITE_BY_KEY.get(attackKey)), view.character);
       }
       if (event.enemyKind === 'tank' && !snapshot.party) {
-        this.slamShakeStrength = Phaser.Math.Clamp(1 - Math.abs(x - this.engine.playerX) / 800, 0, 1);
+        this.slamShakeStrength = Phaser.Math.Clamp(1 - Math.hypot(x - this.engine.playerX, (event.y ?? this.playerY()) - this.playerY()) / 800, 0, 1);
         this.slamShakeStart = this.visualClock;
       }
     } else if (event.type === 'world-explosion') {
-      this.tacticalEffects?.emit('explosion', x, this.visualClock, event.radius ?? 220);
+      this.tacticalEffects?.emit('explosion', x, this.visualClock, event.radius ?? 220, row);
       this.gameAudio?.play('boss-slam');
-      this.float(this.text('THÙNG NỔ!', 'BARREL EXPLODED!'), x, GROUND - 85, '#ffcb8d', 700);
+      this.float(this.text('THÙNG NỔ!', 'BARREL EXPLODED!'), x, row - 85, '#ffcb8d', 700);
     } else if (event.type === 'world-interact') {
-      this.tacticalEffects?.emit(event.worldKind === 'healing-zone' ? 'heal' : 'gate', x, this.visualClock, event.radius ?? 80);
+      this.tacticalEffects?.emit(event.worldKind === 'healing-zone' ? 'heal' : 'gate', x, this.visualClock, event.radius ?? 80, event.worldKind === 'gate' ? this.heroRow() : row);
       this.gameAudio?.play('pickup');
     } else if (event.type === 'formation') {
-      this.tacticalEffects?.emit('summon', x, this.visualClock, 75);
+      this.tacticalEffects?.emit('summon', x, this.visualClock, 75, row);
     } else if (event.type === 'momentum') {
-      if ((event.value ?? 0) > 0) { this.float(this.text(`HOÀN HẢO · NHỊP ${event.value}`, `PERFECT · MOMENTUM ${event.value}`), actor?.x ?? this.engine.playerX, GROUND - characterVisualHeight(getHeroCharacter(actor?.heroId ?? this.heroCharacter.id)) - 20, '#ffe19d', 850); this.gameAudio?.play('skill'); }
+      if ((event.value ?? 0) > 0) { this.float(this.text(`HOÀN HẢO · NHỊP ${event.value}`, `PERFECT · MOMENTUM ${event.value}`), actor?.x ?? this.engine.playerX, actorRow - characterVisualHeight(getHeroCharacter(actor?.heroId ?? this.heroCharacter.id)) - 20, '#ffe19d', 850); this.gameAudio?.play('skill'); }
     } else if (event.type === 'game-over') {
       this.heroAction = this.action(this.heroCharacter.actions.death, undefined, 0, true, true);
     } else if (event.type === 'vocabulary-complete') {
       this.heroAction = this.action(this.heroCharacter.actions.idle);
     } else if (event.type === 'pickup') {
-      if (event.item) this.addPickup(event.item, x);
+      if (event.item) this.addPickup(event.item, x, row);
     }
   }
 
@@ -794,9 +863,9 @@ export class SurvivalScene extends Phaser.Scene {
       const p = Phaser.Math.Clamp((this.engine.clock - letter.start) / Math.max(1, letter.impactAt - letter.start), 0, 1);
       const object = letter.worldObjectId !== undefined ? this.engine.worldObjects?.find(candidate => candidate.id === letter.worldObjectId) : undefined;
       const target = letter.worldObjectId === undefined ? this.engine.enemies.find(enemy => enemy.id === letter.enemyId) : undefined;
-      if (object) { letter.x1 = object.x; letter.y1 = GROUND - 26; }
+      if (object) { letter.x1 = object.x; letter.y1 = groundRow(object.y) - 26; }
       if (target) {
-        const contact = characterHitPoint(target.x, GROUND, letter.targetCharacter, target.x > letter.x0 ? -1 : 1);
+        const contact = characterHitPoint(target.x, groundRow(target.y), letter.targetCharacter, target.x > letter.x0 ? -1 : 1);
         letter.x1 = contact.x;
         letter.y1 = contact.y;
       }
@@ -830,15 +899,15 @@ export class SurvivalScene extends Phaser.Scene {
     for (const ghost of letter.ghosts) ghost.destroy();
   }
 
-  private addPickup(item: ItemKind, x: number): void {
+  private addPickup(item: ItemKind, x: number, row = this.heroRow()): void {
     if (this.pickups.length >= 6) {
       const oldest = this.pickups.shift()!;
       oldest.icon.destroy(); oldest.label.destroy();
     }
     const spawnX = Phaser.Math.Clamp(x, 58, WORLD_WIDTH - 58);
-    const icon = this.add.image(this.screenX(spawnX), GROUND - 74, `item-${item}`).setDisplaySize(34, 34).setDepth(24);
-    const label = this.add.text(this.screenX(spawnX), GROUND - 107, `+ ${localizeText(ITEM_NAMES[item], this.options.language ?? 'vi')}`, { fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: '#c1f1d7', stroke: '#12252f', strokeThickness: 4, resolution: 2 }).setOrigin(0.5).setDepth(24);
-    this.pickups.push({ icon, label, item, x: spawnX, y: GROUND - 74, start: this.visualClock });
+    const icon = this.add.image(this.screenX(spawnX), this.screenY(row) - 74, `item-${item}`).setDisplaySize(34, 34).setDepth(24);
+    const label = this.add.text(this.screenX(spawnX), this.screenY(row) - 107, `+ ${localizeText(ITEM_NAMES[item], this.options.language ?? 'vi')}`, { fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: '#c1f1d7', stroke: '#12252f', strokeThickness: 4, resolution: 2 }).setOrigin(0.5).setDepth(24);
+    this.pickups.push({ icon, label, item, x: spawnX, y: row - 74, start: this.visualClock });
   }
 
   private drawTankShield(enemy: Enemy, character: CharacterDefinition): void {
@@ -846,7 +915,7 @@ export class SurvivalScene extends Phaser.Scene {
     const height = characterVisualHeight(character);
     const halfHeight = height * 0.42;
     const x = enemy.x + inward * Math.max(45, (character.bodyWidth ?? 16) * character.displayScale * 0.45);
-    const y = GROUND - height * 0.5;
+    const y = groundRow(enemy.y) - height * 0.5;
     this.shields.fillStyle(0x8ac5e8, 0.12).lineStyle(2, 0xb2dbef, 0.78);
     this.shields.beginPath();
     this.shields.moveTo(x - inward * 7, y - halfHeight);
@@ -862,7 +931,7 @@ export class SurvivalScene extends Phaser.Scene {
 
   private drawProtectedShield(enemy: Enemy, character: CharacterDefinition): void {
     const x = enemy.x + (character.bodyWidth ?? 14) * character.displayScale * 0.4;
-    const y = characterHitPoint(enemy.x, GROUND, character).y;
+    const y = characterHitPoint(enemy.x, groundRow(enemy.y), character).y;
     this.shields.fillStyle(0x345c77, 0.8).lineStyle(1.5, 0xb2dbef, 0.85);
     this.shields.beginPath(); this.shields.moveTo(x - 7, y - 8);
     this.shields.lineTo(x + 7, y - 8); this.shields.lineTo(x + 6, y + 2);
@@ -871,6 +940,7 @@ export class SurvivalScene extends Phaser.Scene {
   }
 
   private drawSlamTelegraph(enemy: Enemy, progress: number): void {
+    const GROUND = groundRow(enemy.y);
     const left = enemy.x - BOSS_SLAM_RANGE;
     const width = BOSS_SLAM_RANGE * 2;
     this.hazards.fillStyle(0xf38d65, 0.09 + progress * 0.1).fillEllipse(enemy.x, GROUND + 5, width, 28);
@@ -908,7 +978,8 @@ export class SurvivalScene extends Phaser.Scene {
     const angle = dizziness.angle;
     // Rotate around the view centre while leaving callouts and DOM UI entirely still.
     const cos = Math.cos(angle); const sin = Math.sin(angle);
-    this.world.setPosition(640 - 640 * cos + 360 * sin + dx - this.cameraX * cos, 360 - 640 * sin - 360 * cos + dy - this.cameraX * sin).setRotation(angle);
+    this.world.setPosition(640 - 640 * cos + 360 * sin + dx - this.cameraX * cos + this.cameraY * sin,
+      360 - 640 * sin - 360 * cos + dy - this.cameraX * sin - this.cameraY * cos).setRotation(angle);
     if (!severity) return;
     for (let band = 0; band < 12; band++) {
       const inset = band * 10;
@@ -934,7 +1005,7 @@ export class SurvivalScene extends Phaser.Scene {
   private float(value: string, x: number, y: number, color: string, duration: number): void {
     if (x < this.cameraX - 80 || x > this.cameraX + 1360) return;
     if (this.floats.length >= 24) this.floats.shift()!.text.destroy();
-    const text = this.add.text(Phaser.Math.Clamp(this.screenX(x), 115, 1165), y, value, { fontFamily: FONT, fontSize: '13px', fontStyle: 'bold', color, stroke: '#10212a', strokeThickness: 4, resolution: 2 }).setOrigin(0.5).setDepth(23);
+    const text = this.add.text(Phaser.Math.Clamp(this.screenX(x), 115, 1165), this.screenY(y), value, { fontFamily: FONT, fontSize: '13px', fontStyle: 'bold', color, stroke: '#10212a', strokeThickness: 4, resolution: 2 }).setOrigin(0.5).setDepth(23);
     this.floats.push({ text, start: this.visualClock, x, y, duration });
   }
 
@@ -989,7 +1060,7 @@ export class SurvivalScene extends Phaser.Scene {
     this.floats = this.floats.filter(floater => {
       const p = (this.visualClock - floater.start) / floater.duration;
       if (p >= 1) { floater.text.destroy(); return false; }
-      floater.text.setPosition(Phaser.Math.Clamp(this.screenX(floater.x), 115, 1165), floater.y - (this.options.reducedMotion ? 0 : p * 24)).setAlpha(p > 0.65 ? (1 - p) / 0.35 : 1);
+      floater.text.setPosition(Phaser.Math.Clamp(this.screenX(floater.x), 115, 1165), this.screenY(floater.y) - (this.options.reducedMotion ? 0 : p * 24)).setAlpha(p > 0.65 ? (1 - p) / 0.35 : 1);
       return true;
     });
     this.pickups = this.pickups.filter(pickup => {
@@ -999,14 +1070,14 @@ export class SurvivalScene extends Phaser.Scene {
       const travel = Math.max(0, Math.min(1, (age - 420) / 580));
       const eased = travel * travel * (3 - 2 * travel);
       const targetX = 68 + ITEM_INDEX[pickup.item] * 64;
-      const startY = pickup.y - (this.options.reducedMotion ? 0 : (1 - (1 - pop) ** 3) * 24);
+      const startY = this.screenY(pickup.y) - (this.options.reducedMotion ? 0 : (1 - (1 - pop) ** 3) * 24);
       pickup.icon.setPosition(
         this.options.reducedMotion ? this.screenX(pickup.x) : Phaser.Math.Linear(this.screenX(pickup.x), targetX, eased),
-        this.options.reducedMotion ? pickup.y : Phaser.Math.Linear(startY, 652, eased),
+        this.options.reducedMotion ? this.screenY(pickup.y) : Phaser.Math.Linear(startY, 652, eased),
       );
       pickup.icon.setScale((34 / 64) * (this.options.reducedMotion ? 1 : (0.8 + 0.2 * pop) * (1 - travel * 0.32)));
       pickup.icon.setAlpha(this.options.reducedMotion ? Math.min(1, (1000 - age) / 220) : 1);
-      pickup.label.setPosition(Phaser.Math.Clamp(this.screenX(pickup.x), 100, 1180), pickup.y - 32 - (this.options.reducedMotion ? 0 : pop * 15)).setAlpha(Math.max(0, 1 - Math.max(0, age - 420) / 300));
+      pickup.label.setPosition(Phaser.Math.Clamp(this.screenX(pickup.x), 100, 1180), this.screenY(pickup.y) - 32 - (this.options.reducedMotion ? 0 : pop * 15)).setAlpha(Math.max(0, 1 - Math.max(0, age - 420) / 300));
       return true;
     });
   }

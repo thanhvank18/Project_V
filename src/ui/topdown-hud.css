@@ -1,0 +1,108 @@
+/* Overhead-camera HUD, after the reference layout. Sizes use cqw so the stage scales as one picture. */
+.hud { top: 2.4%; left: 2%; right: 2%; height: auto; justify-content: space-between; gap: 0; pointer-events: none; }
+.hud > * { pointer-events: none; }
+.hud-left { display: flex; flex-direction: column; gap: .45cqw; width: 30%; }
+.hud-left .health-block { width: auto; }
+.hud-left .health-title { display: none; }
+.hud-left .heart-row { --heart-size: clamp(18px, 2.5cqw, 34px); margin-top: 0; }
+.run-stats { display: flex; align-items: center; gap: .7cqw; width: fit-content; padding: .25cqw .7cqw; background: #120c08b8; border-bottom: 2px solid #c9a35a;
+  color: #e3cfa6; font-size: clamp(9px, .78cqw, 12px); font-weight: 600; letter-spacing: .04em; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000; }
+.run-stats b { color: #fff0cf; margin-left: .25cqw; }
+.run-stats .hot b { color: #ffcf6e; }
+.run-stats i { width: 1px; height: .9cqw; background: #8d7148; }
+
+.hud-right { display: flex; flex-direction: column; align-items: flex-end; gap: .5cqw; width: 32%; }
+.map-cluster { display: flex; align-items: flex-start; gap: .4cqw; }
+.minimap { width: clamp(96px, 11.6cqw, 160px); aspect-ratio: 1; border-radius: 50%; overflow: hidden; position: relative;
+  border: clamp(3px, .35cqw, 5px) solid #c9a35a; box-shadow: 0 0 0 2px #2a1b10, 0 6px 14px #0008; background: #1a140f; }
+.minimap-canvas { width: 100% !important; height: 100% !important; display: block; image-rendering: pixelated; }
+.time-of-day { display: flex; flex-direction: column; align-items: flex-end; gap: .3cqw; margin-top: .4cqw; }
+.time-dial { width: clamp(36px, 4.2cqw, 58px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
+  border: 3px solid #c9a35a; box-shadow: 0 0 0 2px #2a1b10; }
+.time-dial > span { width: 70%; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: #24180f; color: #ffd98a; font-size: clamp(12px, 1.3cqw, 18px); }
+.time-of-day.night .time-dial > span { color: #c9d6ff; }
+.time-text { padding: .2cqw .55cqw; background: #120c08c4; color: #e8d6b0; font-size: clamp(8px, .72cqw, 11px); white-space: nowrap; border-radius: 2px; font-variant-numeric: tabular-nums; }
+
+.zone-objective { display: flex; flex-direction: column; align-items: flex-end; gap: .35cqw; width: 100%; }
+.zone-name { padding: .25cqw 1cqw; color: #ffe2a0; font: 700 clamp(11px, 1.15cqw, 17px)/1.2 'Be Vietnam Pro', sans-serif; letter-spacing: .02em;
+  border: 8px solid transparent; border-image: var(--fantasy-wide) 20 fill / 8px; text-shadow: 0 2px 3px #000; }
+.objective-card { width: min(100%, 21cqw); padding: .5cqw .8cqw; background: #2a2018c9; border-left: 3px solid #c9a35a; color: #e6d3ad; }
+.objective-card strong { display: flex; align-items: center; gap: .35cqw; color: #ffd98a; font-size: clamp(10px, .85cqw, 13px); }
+.objective-card p { font-size: clamp(9px, .74cqw, 11px); color: #d8c6a2; margin: .2cqw 0 .35cqw; }
+.objective-steps { display: flex; align-items: center; gap: .25cqw; }
+.objective-steps i { flex: 1; height: .45cqw; min-height: 4px; background: #4a3a2a; }
+.objective-steps i.done { background: #e2b552; }
+.objective-steps span { margin-left: .4cqw; font-size: clamp(9px, .72cqw, 11px); color: #f1dfb8; font-variant-numeric: tabular-nums; }
+
+/* Diamond: four items on the points, the hero skill in the middle. */
+.action-diamond { position: absolute; right: 2.2%; bottom: 4%; width: 15cqw; height: 15cqw; pointer-events: none; }
+.diamond-slot, .diamond-skill { position: absolute; width: 4.9cqw; height: 4.9cqw; padding: 0; border: 0; background: transparent; pointer-events: auto; }
+.diamond-slot.top { left: 5.05cqw; top: 0; }
+.diamond-slot.left { left: 0; top: 5.05cqw; }
+.diamond-slot.right { right: 0; top: 5.05cqw; }
+.diamond-slot.bottom { left: 5.05cqw; bottom: 0; }
+.diamond-face { position: absolute; inset: 12%; transform: rotate(45deg); display: grid; place-items: center; background: #1d1611ee;
+  border: 2px solid #c9a35a; box-shadow: 0 0 0 2px #2a1b10, 0 4px 10px #0007; }
+.diamond-face > img, .diamond-face > svg, .diamond-face > small { transform: rotate(-45deg); }
+.diamond-face > img { width: 78%; height: 78%; image-rendering: pixelated; object-fit: contain; }
+.diamond-slot:hover:enabled .diamond-face { border-color: #ffe29a; background: #3a2c1e; }
+.diamond-slot.empty { opacity: .45; }
+.diamond-slot > kbd { position: absolute; top: -4px; left: -2px; font-size: clamp(8px, .7cqw, 11px); background: #3b2a1e; border-color: #c9a35a; color: #ffe6b0; }
+.diamond-slot > b { position: absolute; right: 2px; bottom: 0; font-size: clamp(9px, .8cqw, 12px); color: #ffe6b0; text-shadow: 0 1px 2px #000; }
+.diamond-skill { left: 4.55cqw; top: 4.55cqw; width: 5.9cqw; height: 5.9cqw; pointer-events: none; }
+.diamond-skill .diamond-face { inset: 6%; background: conic-gradient(from -45deg, #e2b55288 var(--charge), #1d1611ee 0); border-width: 3px; }
+.diamond-skill .diamond-face > svg { color: #ffe29a; position: absolute; }
+.diamond-skill .diamond-face > small { position: absolute; bottom: 8%; right: 8%; font-size: clamp(8px, .7cqw, 11px); color: #fff0cf; font-weight: 700; }
+.diamond-skill.ready .diamond-face, .diamond-skill.active .diamond-face { border-color: #ffe29a; box-shadow: 0 0 0 2px #2a1b10, 0 0 14px #ffd36e; }
+.diamond-caption { position: absolute; right: 100%; bottom: 1cqw; margin-right: .5cqw; text-align: right; white-space: nowrap; color: #ffe2a0;
+  font-size: clamp(10px, .82cqw, 13px); font-weight: 700; text-shadow: 0 1px 3px #000; }
+.diamond-caption span { display: block; font-weight: 500; font-size: clamp(8px, .68cqw, 11px); color: #d8c6a2; }
+.action-diamond .active-effect { top: -1.6cqw; left: auto; right: 0; }
+
+/* Menu bar bottom left. */
+.menu-bar { position: absolute; left: 2%; bottom: 4%; display: flex; align-items: center; gap: .2cqw; padding: .3cqw .5cqw;
+  border: 8px solid transparent; border-image: var(--fantasy-wide) 20 fill / 8px; max-width: 22%; flex-wrap: wrap; }
+.menu-bar button { display: inline-flex; align-items: center; gap: .3cqw; border: 0; background: transparent; color: #ecd9b2; padding: .25cqw .35cqw;
+  font-size: clamp(9px, .75cqw, 12px); font-weight: 600; }
+.menu-bar button:hover { color: #ffe29a; }
+.menu-bar kbd { background: #3b2a1e; border-color: #c9a35a; color: #ffe6b0; font-size: clamp(8px, .65cqw, 10px); }
+.menu-move { display: inline-flex; align-items: center; gap: 2px; color: #cdb98f; font-size: clamp(8px, .68cqw, 11px); padding-left: .3cqw; }
+.menu-move kbd { padding: 0 3px; }
+
+.typing-dock { left: 26%; right: 26%; }
+.boss-hud { top: 13%; left: 33%; width: 30%; }
+.momentum-hud { top: auto; bottom: 22cqw; right: 2.2%; width: 15cqw; }
+.combat-notice { top: 20%; }
+@media (max-width: 760px) { .action-diamond, .menu-bar { display: none; } }
+
+/* Learner rewards. */
+.level-badge { display: inline-flex; align-items: center; gap: 8px; border: 0; background: transparent; color: #ecd9b2; padding: 2px 6px; }
+.level-number { display: grid; place-items: center; width: 30px; height: 30px; transform: rotate(45deg); border: 2px solid #c9a35a; background: #2a1d14;
+  color: #ffe29a; font: 700 13px 'Be Vietnam Pro', sans-serif; }
+.level-number > span { transform: rotate(-45deg); }
+.level-number.large > span { font-size: 18px; }
+.level-copy { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.level-copy small { font-size: 10px; color: #d9c49b; white-space: nowrap; }
+.level-copy i, .xp-track { display: block; width: 92px; height: 4px; background: #4a3a2a; }
+.level-copy b, .xp-track b { display: block; height: 100%; background: #e2b552; }
+.achievement-level { display: flex; gap: 20px; align-items: center; margin-bottom: 12px; }
+.achievement-level strong { color: #ffe29a; font-size: 18px; }
+.achievement-level p { margin: 4px 0 8px; }
+.achievement-level .xp-track { width: 260px; }
+.level-number.large { width: 48px; height: 48px; flex-shrink: 0; }
+.achievement-rule { font-size: 12px !important; color: #d8c6a2 !important; margin-bottom: 14px; }
+.achievement-list { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow: auto; }
+.achievement-list li { display: grid; grid-template-columns: 26px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid #5a4632; color: #a99a80; }
+.achievement-list li strong { display: block; font-size: 13px; color: #d9c8a6; }
+.achievement-list li span { font-size: 11px; }
+.achievement-list li small { font-variant-numeric: tabular-nums; }
+.achievement-list li.unlocked { color: #ffd98a; }
+.achievement-list li.unlocked strong { color: #ffe9b8; }
+.run-reward { border: 1px solid #c9a35a; background: #2a1d14; padding: 12px 14px; margin: 0 0 18px; }
+.run-reward-head { display: flex; align-items: center; gap: 8px; color: #ffe29a; }
+.run-reward-head strong { font-size: 18px; }
+.level-up { margin-left: auto; padding: 2px 8px; background: #e2b552; color: #2a1d14; font-weight: 700; font-size: 12px; }
+.run-reward p { font-size: 12px !important; margin-top: 6px; }
+.run-reward ul { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.run-reward li { display: flex; align-items: center; gap: 6px; color: #ffd98a; font-size: 12px; }
+.objective-explore { display: block; margin-top: .35cqw; font-size: clamp(8px, .68cqw, 11px); color: #b9cdc6; }

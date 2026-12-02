@@ -1,5 +1,6 @@
 import type { Progress, RunSummary, Word } from './types';
 import { historyKeysFor } from './vocabulary';
+import { applyRunRewards, sanitizeRewards } from './learnerRewards';
 
 const DATABASE = 'zombie-vocabulary-survival';
 const KEY = 'progress-v1';
@@ -149,6 +150,8 @@ function validate(value: unknown): StoredProgress | null {
     if (numbers.every((number) => Number.isFinite(number) && number >= 0)) safe.words[key] = result;
   }
   safe.seenWords = mergeSeen(seenFromProgress(safe), progress.seenWords);
+  const rewards = sanitizeRewards(progress.rewards);
+  if (rewards) safe.rewards = rewards;
   return { version: 1, progress: safe, savedRuns: Array.isArray(data.savedRuns) ? data.savedRuns.filter((id) => typeof id === 'string') : [],
     savedAt: Number.isFinite(data.savedAt) ? data.savedAt! : 0 };
 }
@@ -260,6 +263,7 @@ export function saveRun(summary: RunSummary): Promise<Progress> {
     const stored = await readStored();
     if (stored.savedRuns.includes(summary.id)) return structuredClone(stored.progress);
     const progress = structuredClone(stored.progress);
+    const before = { words: structuredClone(stored.progress.words) };
     progress.highScore = Math.max(progress.highScore, summary.score);
     progress.runs += 1;
     progress.totalWords += summary.words;
@@ -277,6 +281,7 @@ export function saveRun(summary: RunSummary): Promise<Progress> {
         lastSeen: summary.endedAt, nextReview: summary.endedAt + (days ? days * 86_400_000 : 10 * 60_000),
       };
     }
+    progress.rewards = applyRunRewards(progress.rewards, summary, before, progress);
     await writeStored({ version: 1, progress, savedRuns: [...stored.savedRuns.slice(-99), summary.id],
       savedAt: Math.max(Date.now(), stored.savedAt + 1) });
     mergeCurrentSeen(progress);

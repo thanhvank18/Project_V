@@ -1,5 +1,17 @@
 # Kiểm tra prototype — cập nhật 25/10/2026
 
+## Góc nhìn 3/4 trên xuống — 02/12/2026
+
+- `pnpm vitest run src backend`: tất cả đạt. Các test mới:
+  - di chuyển 8 hướng, biên chiều sâu, khiên hình nón;
+  - Boss mới, nhãn nổi, XP và thành tựu;
+  - giờ trong ngày, dấu chân và hạt hiệu ứng, đạo cụ.
+- 8 suite trong `scripts/` cần thư mục `assets/` và `Sound/` gốc. Các thư mục này bị gitignore nên không có trên máy cloud; suite không chạy được ở đó, không phải do thay đổi này.
+- Kiểm tra trong trình duyệt bằng Playwright (chơi một mình):
+  - đi chéo và đi dọc; camera theo chiều sâu;
+  - HUD mới không chồng lên dock;
+  - đi đến Nghĩa trang cổ thì Boss mới thức dậy, thanh Boss và nhiệm vụ cập nhật, màu đêm hiện đúng.
+
 ## Combat audio và bầu trời — 28/10/2026
 
 - `pnpm build` đạt. 55 kiểm thử thuộc 6 suite audio, audio assets, sky cycle và backdrop đều đạt. Bao gồm shot + skill cùng tick, ưu tiên hurt/slam khi đủ tám voice, giới hạn ba tải/giải mã, vòng tám trời, mốc 20 giây, fade 1,8 giây, reset, pause và reduced motion.

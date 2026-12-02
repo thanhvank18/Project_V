@@ -41,8 +41,8 @@ export class RoomClient implements EnginePort {
   private socket: WebSocket | null = null;
   private remote: Snapshot | null = null;
   private displaySnapshot: Snapshot | null = null;
-  private displayPlayer = { x: 0 };
-  private motionSamples: { view: { x: number }; from: number; to: number }[] = [];
+  private displayPlayer = { x: 0, y: 0 };
+  private motionSamples: { view: { x: number; y: number }; from: number; to: number; fromY: number; toY: number }[] = [];
   private motionElapsed = FRAME_INTERVAL;
   private motionReady = false;
   private remoteEnemies: Enemy[] = [];
@@ -65,6 +65,7 @@ export class RoomClient implements EnginePort {
   private heartbeat?: ReturnType<typeof setInterval>;
   private timeout?: ReturnType<typeof setTimeout>;
   private movement: -1 | 0 | 1 = 0;
+  private movementY: -1 | 0 | 1 = 0;
   private progress: Progress;
   private expiryTimer?: ReturnType<typeof setTimeout>;
   private sessionKey: string;
@@ -90,6 +91,7 @@ export class RoomClient implements EnginePort {
   get room(): RoomState { return this.state; }
   get clock(): number { return this.state.status === 'offline' ? this.local.clock : this.displayClock; }
   get playerX(): number { return this.remote ? this.displayPlayer.x : this.local.playerX; }
+  get playerY(): number { return this.remote ? this.displayPlayer.y : this.local.playerY; }
   get enemies(): Enemy[] { return this.remote ? this.remoteEnemies : this.local.enemies; }
   get targetId(): number | null { return this.remote?.target?.id ?? (this.remote ? null : this.local.targetId); }
   get worldObjects(): WorldObject[] { return this.remote ? this.remoteObjects : this.local.worldObjects; }
@@ -139,13 +141,13 @@ export class RoomClient implements EnginePort {
     socket.onclose = event => {
       if (this.socket !== socket || this.disposed || this.state.status === 'offline') return;
       if (event.code === 4004) { this.expireDeck(); return; }
-      this.socket = null; this.movement = 0; this.pendingLanguage = null; clearInterval(this.heartbeat); clearTimeout(this.timeout);
+      this.socket = null; this.movement = this.movementY = 0; this.pendingLanguage = null; clearInterval(this.heartbeat); clearTimeout(this.timeout);
       this.update({ status: 'disconnected', languagePending: false, error: event.code === 4001 ? 'Phiên này đang mở ở kết nối khác.' : 'Mất kết nối. Đang thử nối lại; trận vẫn tiếp tục trên máy chủ.' });
       if (event.code !== 4001 && this.reconnects++ < 6) this.retryTimer = setTimeout(() => this.connect(), Math.min(3000, this.reconnects * 500));
     };
     this.timeout = setTimeout(() => { if (this.state.status === 'connecting') { socket.close(); this.update({ status: 'disconnected', error: 'Máy chủ phòng chưa phản hồi. Hãy thử lại hoặc chơi riêng.' }); } }, 10_000);
     clearInterval(this.heartbeat);
-    this.heartbeat = setInterval(() => { if (this.movement) this.command({ kind: 'move', direction: this.movement }); }, 400);
+    this.heartbeat = setInterval(() => { if (this.movement || this.movementY) this.command({ kind: 'move', direction: this.movement, vertical: this.movementY }); }, 400);
   }
 
   private receive(message: Record<string, any>): void {
@@ -174,7 +176,7 @@ export class RoomClient implements EnginePort {
       if (changedRoom || room.status === 'lobby') {
         this.remote = this.displaySnapshot = null; this.remoteEnemies = []; this.remoteObjects = []; this.events = [];
         this.motionSamples = []; this.motionReady = false;
-        this.remoteClock = this.displayClock = 0; this.localPaused = false; this.movement = 0;
+        this.remoteClock = this.displayClock = 0; this.localPaused = false; this.movement = this.movementY = 0;
         this.local.toMenu(); this.local.setHero(hero);
         this.syncLocalSeen();
       }
@@ -204,16 +206,17 @@ export class RoomClient implements EnginePort {
       const landedEnemies = new Set(frameEvents.filter(event => event.type === 'attack-impact' && event.attackKind === 'charge')
         .map(event => event.enemyId));
       this.motionSamples = []; this.motionElapsed = 0;
-      const place = (view: { x: number }, from: number | undefined, to: number): void => {
-        view.x = blend && from !== undefined ? from : to;
-        if (view.x !== to) this.motionSamples.push({ view, from: view.x, to });
+      const place = (view: { x: number; y: number }, from: { x: number; y: number } | undefined, to: { x: number; y: number }): void => {
+        view.x = blend && from !== undefined ? from.x : to.x;
+        view.y = blend && from !== undefined ? from.y : to.y;
+        if (view.x !== to.x || view.y !== to.y) this.motionSamples.push({ view, from: view.x, to: to.x, fromY: view.y, toY: to.y });
       };
       place(this.displayPlayer, this.remote && this.remote.hp > 0 && fresh.hp > 0 && this.remote.hero.id === fresh.hero.id
-        ? this.displayPlayer.x : undefined, fresh.playerX);
+        ? { ...this.displayPlayer } : undefined, { x: fresh.playerX, y: fresh.playerY });
       // Keep combat state and snapshot.playerX authoritative. Only party rendering gets a copy.
       this.displaySnapshot = { ...fresh, ...(fresh.party ? { party: { ...fresh.party, players: fresh.party.players.map(player => {
         const previous = previousPlayers.get(player.id), view = { ...player };
-        place(view, previous && previous.hp > 0 && player.hp > 0 && previous.heroId === player.heroId ? previous.x : undefined, player.x);
+        place(view, previous && previous.hp > 0 && player.hp > 0 && previous.heroId === player.heroId ? previous : undefined, player);
         return view;
       }) } } : {}) };
       this.remote = fresh;
@@ -224,14 +227,14 @@ export class RoomClient implements EnginePort {
         const previous = previousEnemies.get(enemy.id);
         const view = { ...enemy, challenge: { ...enemy.challenge, credited: new Set(enemy.challenge.credited as unknown as number[]) } };
         place(view, !landedEnemies.has(enemy.id) && previous?.state === 'alive' && enemy.state === 'alive'
-          && previous.hp > 0 && enemy.hp > 0 ? previous.x : undefined, enemy.x);
+          && previous.hp > 0 && enemy.hp > 0 ? previous : undefined, enemy);
         return view;
       });
       this.remoteObjects = (message.worldObjects ?? []).map((object: WorldObject) => ({ ...object,
         ...(object.challenge ? { challenge: { ...object.challenge, credited: new Set(object.challenge.credited as unknown as number[]) } } : {}) }));
       this.events.push(...frameEvents);
       if (this.events.length > 512) this.events.splice(0, this.events.length - 512);
-      if (fresh.phase === 'over') { this.localPaused = false; this.movement = 0; }
+      if (fresh.phase === 'over') { this.localPaused = false; this.movement = this.movementY = 0; }
       if (this.customDeck) {
         const status = message.leaderboard;
         const next: DeckResultStatus | undefined = fresh.phase === 'over' && status
@@ -289,10 +292,10 @@ export class RoomClient implements EnginePort {
     }
     else { this.localPaused = false; this.send({ type: 'start', mode }); }
   }
-  setMovement(direction: -1 | 0 | 1): void {
+  setMovement(direction: -1 | 0 | 1, vertical: -1 | 0 | 1 = 0): void {
     if (!this.activeDeck()) return;
-    if (this.state.status === 'offline') this.local.setMovement(direction);
-    else { this.movement = direction; this.command({ kind: 'move', direction }); }
+    if (this.state.status === 'offline') this.local.setMovement(direction, vertical);
+    else { this.movement = direction; this.movementY = vertical; this.command({ kind: 'move', direction, vertical }); }
   }
   cancelApproach(): void {
     if (this.state.status === 'offline') this.local.cancelApproach();
@@ -306,7 +309,10 @@ export class RoomClient implements EnginePort {
       this.displayClock = Math.min(this.remoteClock + FRAME_INTERVAL, this.displayClock + dt);
       this.motionElapsed = Math.min(FRAME_INTERVAL, this.motionElapsed + dt);
       const progress = this.motionElapsed / FRAME_INTERVAL;
-      for (const sample of this.motionSamples) sample.view.x = sample.from + (sample.to - sample.from) * progress;
+      for (const sample of this.motionSamples) {
+        sample.view.x = sample.from + (sample.to - sample.from) * progress;
+        sample.view.y = sample.fromY + (sample.toY - sample.fromY) * progress;
+      }
       if (progress === 1) this.motionSamples.length = 0;
     }
   }
@@ -360,7 +366,7 @@ export class RoomClient implements EnginePort {
   dispose(): void {
     this.disposed = true; clearInterval(this.heartbeat); clearTimeout(this.retryTimer); clearTimeout(this.timeout);
     clearTimeout(this.expiryTimer);
-    this.socket?.close(); this.socket = null; this.movement = 0;
+    this.socket?.close(); this.socket = null; this.movement = this.movementY = 0;
     this.motionSamples = []; this.motionReady = false;
   }
   private syncLocalSeen(): void {

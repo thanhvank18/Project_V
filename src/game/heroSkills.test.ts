@@ -91,7 +91,7 @@ describe('hero skill metadata and charge', () => {
     activate(engine);
     const skill = engine.drainEvents().find(event => event.type === 'hero-skill')!;
     expect(skill.targetX).toBe(originalX);
-    expect(skill.targets).toEqual([{ enemyId: target.id, x: originalX + 28 }]);
+    expect(skill.targets).toEqual([{ enemyId: target.id, x: originalX + 28, y: target.y }]);
     expect(engine.targetId).toBeNull();
     expect(target.hp).toBe(1);
     expect(target.state).toBe('resolving');

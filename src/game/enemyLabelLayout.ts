@@ -2,6 +2,8 @@ export interface EnemyLabelRequest {
   id: number;
   width: number;
   desiredX: number;
+  /** Screen row just above the enemy's head; when every request has one, labels float over their owners. */
+  desiredY?: number;
   boss: boolean;
   selected: boolean;
 }
@@ -23,7 +25,9 @@ const WIDTH = 1280;
 const totalWidth = (items: readonly EnemyLabelRequest[]) => items.reduce((sum, item) => sum + item.width, 0) + Math.max(0, items.length - 1) * GAP;
 
 /** Two existing label rails; the active encounter has at most six enemies and one Boss. */
-export function layoutEnemyLabels(requests: readonly EnemyLabelRequest[], bossHud: boolean): EnemyLabelPlacement[] {
+export interface ScreenBox { x: number; y: number; width: number; height: number }
+export function layoutEnemyLabels(requests: readonly EnemyLabelRequest[], bossHud: boolean, avoid: readonly ScreenBox[] = []): EnemyLabelPlacement[] {
+  if (requests.length && requests.every(request => request.desiredY !== undefined)) return floatingLabels(requests, bossHud, avoid);
   const lower: EnemyLabelRequest[] = [], upper: EnemyLabelRequest[] = [];
   // Skill HUD occupies x38..320/y108..~200; Boss HUD occupies x420..860 on the upper rail.
   const upperLeft = bossHud ? 860 + GAP : 340 + GAP;
@@ -47,4 +51,41 @@ export function layoutEnemyLabels(requests: readonly EnemyLabelRequest[], bossHu
     return sorted.map((item, index) => ({ id: item.id, x: positions[index], y }));
   };
   return [...pack(lower, EDGE, 292), ...pack(upper, upperLeft, 178)];
+}
+
+const LABEL_HEIGHT = 112;
+const TOP = 112;
+// Keeps the whole 106px panel above the typing dock.
+const BOTTOM = 460;
+/**
+ * The 3/4 camera spreads enemies over depth, so a fixed rail would point far away from them.
+ * Labels start over their owner and step upward only when they would overlap one already placed.
+ * Bosses and the selected enemy are placed first so they keep the spot nearest their owner.
+ */
+function floatingLabels(requests: readonly EnemyLabelRequest[], bossHud: boolean, avoid: readonly ScreenBox[]): EnemyLabelPlacement[] {
+  const placed: { id: number; x: number; y: number; width: number }[] = [];
+  const top = bossHud ? 230 : TOP;
+  const ordered = [...requests].sort((a, b) => Number(b.boss) - Number(a.boss) || Number(b.selected) - Number(a.selected) || (b.desiredY ?? 0) - (a.desiredY ?? 0) || a.id - b.id);
+  // `avoid` boxes (the hero) are centred; a label is LABEL_HEIGHT tall around its own centre.
+  const overlaps = (x: number, y: number, width: number) => placed.some(other =>
+    Math.abs(other.x - x) < (other.width + width) / 2 + GAP / 2 && Math.abs(other.y - y) < LABEL_HEIGHT)
+    || avoid.some(box => Math.abs(box.x - x) < (box.width + width) / 2 && Math.abs(box.y - y) < (box.height + LABEL_HEIGHT) / 2);
+  for (const request of ordered) {
+    const clampX = (x: number) => Math.max(EDGE + request.width / 2, Math.min(WIDTH - EDGE - request.width / 2, x));
+    const x0 = clampX(request.desiredX), y0 = Math.max(top, Math.min(BOTTOM, request.desiredY ?? BOTTOM));
+    // Nearest free spot: above the owner first, then below, then one or two label widths sideways.
+    let spot: { x: number; y: number } | null = null;
+    search: for (const column of [0, 1, -1, 2, -2, 3, -3]) {
+      const x = clampX(x0 + column * (request.width + GAP));
+      for (let step = 0; step <= 8; step++) {
+        for (const y of step ? [y0 - step * LABEL_HEIGHT / 2, y0 + step * LABEL_HEIGHT / 2] : [y0]) {
+          if (y < top || y > BOTTOM || overlaps(x, y, request.width)) continue;
+          spot = { x, y }; break search;
+        }
+      }
+    }
+    spot ??= { x: x0, y: y0 };
+    placed.push({ id: request.id, x: spot.x, y: spot.y, width: request.width });
+  }
+  return placed.map(({ id, x, y }) => ({ id, x, y }));
 }

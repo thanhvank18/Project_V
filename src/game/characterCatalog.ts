@@ -34,6 +34,13 @@ const enemyPools: Record<EnemyKind, readonly CharacterDefinition[]> = {
   tank: ENEMY_CHARACTERS.filter(character => character.enemyKind === 'tank'),
 };
 
+/** The cemetery Boss reuses the necromancer art at Boss scale; it is not in the regular Tank rotation. */
+export const LICH_ID = 'lich';
+const necromancer = byId.get('necromancer');
+export const LICH_CHARACTER: CharacterDefinition | undefined = necromancer && {
+  ...necromancer, id: LICH_ID, name: 'Ancient Necromancer', label: 'Pháp sư gọi hồn cổ', enemyKind: 'tank', displayScale: necromancer.displayScale * 2.1,
+};
+
 export function getHeroCharacter(id?: string): CharacterDefinition {
   const character = id ? byId.get(id) : undefined;
   return character?.faction === 'hero' ? character : defaultHero;
@@ -45,6 +52,7 @@ export function getEnemyCharacters(kind: EnemyKind): readonly CharacterDefinitio
 
 /** Missing/retired appearance IDs use a valid skin for that enemy kind, including old saved fixtures. */
 export function getEnemyCharacter(id?: string, kind?: EnemyKind): CharacterDefinition {
+  if (id === LICH_ID && LICH_CHARACTER && (!kind || kind === 'tank')) return LICH_CHARACTER;
   const character = id ? byId.get(id) : undefined;
   if (character?.faction === 'enemy' && (!kind || character.enemyKind === kind)) return character;
   return enemyPools[kind ?? 'normal'][0];

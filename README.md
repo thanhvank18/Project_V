@@ -47,6 +47,14 @@ Số mục được dùng, sửa, loại và còn cần kiểm tra nằm trong [
 
 ## Bản thử đã có
 
+- **Góc nhìn 3/4 trên xuống (02/12/2026):**
+  - ↑↓←→ đi 8 hướng; camera theo cả hai trục; nhân vật và đạo cụ sắp xếp theo hàng.
+  - HUD có minimap tròn, giờ trong ngày, tên khu và nhiệm vụ, cụm vật phẩm hình kim cương, menu F1 (hướng dẫn), F2 (từ đã gặp), F3 (thành tựu), Esc (tạm dừng).
+  - Có dấu chân và hạt hiệu ứng theo khu.
+  - Khu Nghĩa trang cổ ở cuối đường đánh thức Boss Pháp sư gọi hồn cổ.
+  - XP và thành tựu chỉ thưởng cho việc học.
+  - Xem docs/TOPDOWN_PLAN.md và docs/DESIGN_REVIEW_A.md.
+
 - Phòng PIN 6 số, tối đa 4 người và không trùng anh hùng; chỉ chủ phòng bắt đầu/chơi lại, chỉ vào phòng khi ở sảnh. Mỗi phòng dùng **một engine authoritative trên server**: client gửi thao tác, không tự quyết sát thương hoặc chạy bốn thế giới riêng. Mục tiêu được giữ độc quyền ngay khi chọn, trước ký tự đầu tiên. HP, vị trí, input, vật phẩm và năng lượng riêng; số từ, điểm, độ khó và kết quả trận là của đội. Chỉ khi cả đội gục mới thua.
 - Lịch sử từ đã gặp của mọi thành viên được hợp lại trước trận. Từ mới xuất hiện được gửi cho cả phòng để lưu tại trình duyệt, kể cả người đang gục. Mất kết nối nhả mục tiêu và dừng di chuyển; nhân vật vẫn bị tấn công. Có 20 giây để kết nối lại; sau đó ghế được trả lại.
 - Kỹ năng 9 anh hùng có chiến thuật vị trí: Archer giữ xa, Lancer đánh ở đầu tầm thương, Axeman/Swordsman áp sát, Knight tiến khi còn khiên, Templar đứng trong vùng bảo hộ, Priest đứng yên để hồi thêm, Soldier vừa lùi vừa bắn và Wizard niệm từ xa để mở rộng băng. Chỉ chữ đúng mới tích năng lượng; kỹ năng không tự giải từ.

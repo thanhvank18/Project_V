@@ -1,7 +1,8 @@
 import type Phaser from 'phaser';
 import { describe, expect, it } from 'vitest';
-import { createWorldBackdrop } from './worldBackdrop';
-import { VIEW_WIDTH, WORLD_WIDTH } from './worldLayout';
+import { createWorldBackdrop, PROP_LAYOUT, propOccludes } from './worldBackdrop';
+import { groundRow, VIEW_WIDTH, WORLD_PIXEL_HEIGHT, WORLD_WIDTH } from './worldLayout';
+import { PLAYER_DEPTH_BOUNDS } from './engine';
 
 class Events {
   listeners = new Map<string, Set<() => void>>();
@@ -41,6 +42,7 @@ class Graphics extends Node {
   fillRect(): this { this.rectangles++; return this; }
   lineStyle(): this { return this; }
   lineBetween(): this { return this; }
+  fillEllipse(): this { return this; }
 }
 class Surface extends Node {
   renders = 0; clears = 0; source?: Graphics; offsetX = 0;
@@ -63,7 +65,7 @@ function harness() {
 }
 
 describe('cached world scenery', () => {
-  it('bakes all scenery into bounded textures below live, localizable district labels', () => {
+  it('bakes the ground plane into bounded textures below live, localizable district labels', () => {
     const h = harness(), registered: Phaser.GameObjects.Text[] = [];
     const root = createWorldBackdrop(h.scene, 'vi', label => registered.push(label)) as unknown as Node;
     expect(h.surfaces).toHaveLength(WORLD_WIDTH / VIEW_WIDTH);
@@ -71,44 +73,64 @@ describe('cached world scenery', () => {
     expect(h.graphics.inDisplayList).toBe(false);
     expect(root.list).not.toContain(h.graphics);
     for (const [index, surface] of h.surfaces.entries()) {
-      expect([surface.x, surface.y, surface.width, surface.height, surface.origin]).toEqual([index * VIEW_WIDTH, 0, VIEW_WIDTH, 720, 0]);
+      expect([surface.x, surface.y, surface.width, surface.height, surface.origin]).toEqual([index * VIEW_WIDTH, 0, VIEW_WIDTH, WORLD_PIXEL_HEIGHT, 0]);
       expect(surface.source).toBe(h.graphics);
       expect(surface.offsetX).toBe(-index * VIEW_WIDTH);
       expect(surface.renders).toBe(1);
     }
-    expect(root.list.slice(5, 10)).toEqual(h.surfaces);
-    expect(root.list.slice(10)).toEqual(h.labels);
-    expect(registered).toHaveLength(4);
+    expect(root.list.slice(0, h.surfaces.length)).toEqual(h.surfaces);
+    expect(root.list.slice(h.surfaces.length)).toEqual(h.labels);
+    expect(registered).toHaveLength(5);
     registered[0].setText('PARK');
     expect(h.labels[0].text).toBe('PARK');
     for (let frame = 0; frame < 60; frame++) h.events.emit('prerender');
-    expect(h.surfaces.map(surface => surface.renders)).toEqual([1, 1, 1, 1, 1]);
+    expect(h.surfaces.every(surface => surface.renders === 1)).toBe(true);
   });
 
   it('culls transformed chunks as their parent scrolls and reveals them again when returning', () => {
     const h = harness(), root = createWorldBackdrop(h.scene) as unknown as Node;
     root.x = -2700;
     h.events.emit('prerender');
-    expect(h.surfaces.map(surface => surface.visible)).toEqual([false, false, true, true, false]);
-    root.y = 800;
+    expect(h.surfaces.map(surface => surface.visible)).toEqual([false, false, true, true, false, false]);
+    root.y = 1100;
     h.events.emit('prerender');
     expect(h.surfaces.every(surface => !surface.visible)).toBe(true);
     root.x = root.y = 0;
     h.events.emit('prerender');
     expect(h.surfaces[0].visible).toBe(true);
     expect(h.surfaces[4].visible).toBe(false);
+    expect(h.surfaces[5].visible).toBe(false);
   });
 
   it('rebuilds lost pixels on WebGL restoration and releases source and callbacks on teardown', () => {
     const h = harness(), root = createWorldBackdrop(h.scene);
     h.renderer.emit('restorewebgl');
-    expect(h.surfaces.map(surface => surface.renders)).toEqual([2, 2, 2, 2, 2]);
+    expect(h.surfaces.every(surface => surface.renders === 2)).toBe(true);
     root.destroy();
     expect(h.graphics.destroyed).toBe(true);
     expect(h.surfaces.every(surface => surface.destroyed)).toBe(true);
     expect(h.events.listeners.get('prerender')?.size).toBe(0);
     expect(h.renderer.listeners.get('restorewebgl')?.size).toBe(0);
     h.renderer.emit('restorewebgl');
-    expect(h.surfaces.map(surface => surface.renders)).toEqual([2, 2, 2, 2, 2]);
+    expect(h.surfaces.every(surface => surface.renders === 2)).toBe(true);
+  });
+});
+
+describe('upright scenery', () => {
+  it('keeps every prop on the world and away from the middle of the walkable band', () => {
+    expect(PROP_LAYOUT.length).toBeGreaterThan(40);
+    for (const prop of PROP_LAYOUT) {
+      expect(prop.x).toBeGreaterThanOrEqual(0); expect(prop.x).toBeLessThanOrEqual(WORLD_WIDTH);
+      expect(prop.y).toBeGreaterThanOrEqual(0); expect(prop.y).toBeLessThanOrEqual(1400);
+    }
+    // Tall props (trees, lamps, tanks, pillars) stay near the edges so they never wall off the fight.
+    const tall = PROP_LAYOUT.filter(prop => ['lamp', 'tank', 'pillar'].includes(prop.kind));
+    for (const prop of tall) expect(prop.y < PLAYER_DEPTH_BOUNDS.min + 60 || prop.y > PLAYER_DEPTH_BOUNDS.max - 120).toBe(true);
+  });
+  it('turns see-through only when it stands in front of the hero', () => {
+    const tree = { placement: { kind: 'tree' as const, x: 1000, y: 900 }, row: groundRow(900), width: 132, height: 214 };
+    expect(propOccludes(tree, 1000, groundRow(850))).toBe(true);
+    expect(propOccludes(tree, 1000, groundRow(950))).toBe(false);
+    expect(propOccludes(tree, 1300, groundRow(850))).toBe(false);
   });
 });

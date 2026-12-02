@@ -153,6 +153,23 @@ Tăng bậc chỉ ảnh hưởng lượt chọn từ tiếp theo. Không đổi 
 
 Boss sinh tồn chỉ xuất hiện khi giữ đủ 9 từ dài ở bậc hiện tại hoặc thấp hơn, tránh buộc người mới giải từ khó sớm; thiếu thì hoãn Boss. Chế độ tập Boss cho phép lấy từ dài cao hơn bậc và thông báo rõ. Mọi reservation vẫn có tính nguyên tử, giữ chính sách không lặp và thắng khi cạn toàn bộ kho. Nhịp spawn và giới hạn quái giữ cơ chế hiện có; không tăng tốc di chuyển chỉ vì đổi bậc từ.
 
+## Góc nhìn 3/4 trên xuống và di chuyển 8 hướng — 02/12/2026
+
+Theo yêu cầu của người dùng: chuyển sang góc nhìn từ trên xuống, di chuyển 360°, kiểu camera của Don't Starve Together. Game giữ art riêng; không sao chép tài sản của game khác.
+
+- Thế giới là mặt đất 7.680 × 1.400 đơn vị, chiếu lên màn hình với hệ số chiều sâu 0,6. Nhân vật và đạo cụ đứng thẳng, sắp xếp theo hàng (y-sort) và có bóng đổ. Camera đi theo cả hai trục.
+- ↑↓←→ di chuyển 8 hướng; đường chéo được chuẩn hóa để không nhanh hơn đi thẳng.
+- Khiên Tank che các quái nằm trong hình nón ±35° phía sau. Boss đập đất theo vòng tròn; lao theo đoạn thẳng đã khóa.
+- Cổng là hàng rào chắn hết chiều sâu đường. Thùng nổ và trạm hồi phục có vị trí 2D.
+- Bầu trời không còn nằm trong khung hình. Vòng 8 bầu trời cũ trở thành giờ trong ngày, tô màu toàn cảnh.
+- HUD theo ảnh tham khảo của người dùng:
+  - Góc trên trái: tim và thống kê trận.
+  - Góc trên phải: minimap tròn, giờ trong ngày, tên khu và nhiệm vụ.
+  - Góc dưới phải: cụm kim cương gồm 4 vật phẩm (phím 1–4) quanh kỹ năng anh hùng.
+  - Góc dưới trái: thanh menu F1/F2/F3/Esc. Phím chữ để dành cho việc gõ.
+- Khu thứ sáu **Nghĩa trang cổ** và Boss **Pháp sư gọi hồn cổ**: xem docs/DESIGN_REVIEW_A.md.
+- XP, cấp độ và thành tựu chỉ đến từ việc học: xem `src/game/learnerRewards.ts`.
+
 ## Phạm vi và kế hoạch
 
 **Phạm vi prototype ban đầu (đã triển khai local, xem README.md):** một sân chơi, người sống sót, Normal/Runner, bốn dạng câu đố, đạn chữ, targeting, kẹt/khựng, HP/score/combo, Game Over và Tank đơn giản kiểm tra miễn khựng.

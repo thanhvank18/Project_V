@@ -17,7 +17,7 @@ vi.mock('phaser', () => ({ default: {
   Math: { Clamp: (value: number, min: number, max: number) => Math.min(max, Math.max(min, value)), Linear: (a: number, b: number, t: number) => a + (b - a) * t },
 } }));
 
-import { SurvivalScene } from './SurvivalScene';
+import { groundRow, SurvivalScene } from './SurvivalScene';
 
 /** Only Phaser's drawing boundary is replaced; Scene action selection and timing run unchanged. */
 class DrawNode {
@@ -88,7 +88,7 @@ function harness(heroId = 'soldier') {
   const snapshot = (overrides: Partial<Snapshot> = {}): Snapshot => ({ ...engine.snapshot(), phase: 'playing', ...overrides });
   const addEnemy = (character: CharacterDefinition) => {
     const enemy: Enemy = {
-      id: 1, appearanceId: character.id, kind: character.enemyKind ?? 'normal', x: 800, side: 1,
+      id: 1, appearanceId: character.id, kind: character.enemyKind ?? 'normal', x: 800, y: 700, side: 1,
       speed: 14, hp: 2, maxHp: 2, state: 'alive', stunUntil: 0, immuneUntil: 0,
       attackUntil: 0, nextAttackAt: 0, bossPhase: 1, rage: 0,
       challenge: createChallenge(WORDS[0], 'hint', 1, () => 0.5),
@@ -107,8 +107,8 @@ describe('tactical and co-op Scene handoff', () => {
     const { enemy, view } = addEnemy(ENEMY_CHARACTERS.find(character => character.enemyKind === 'normal')!);
     const color = vi.spyOn(view.protectedLabel, 'setColor');
     const party = { selfId: 'self', players: [
-      { id: 'self', heroId: 'soldier', x: 640, hp: 100, targetId: null },
-      { id: 'peer', heroId: 'wizard', x: 950, hp: 80, targetId: enemy.id },
+      { id: 'self', heroId: 'soldier', x: 640, y: 700, hp: 100, targetId: null },
+      { id: 'peer', heroId: 'wizard', x: 950, y: 700, hp: 80, targetId: enemy.id },
     ] };
     for (let frame = 0; frame < 60; frame++) scene['renderEnemies'](snapshot({ party }));
     expect(color).toHaveBeenCalledTimes(1);
@@ -126,7 +126,7 @@ describe('tactical and co-op Scene handoff', () => {
     scene.preload();
     expect(image).toHaveBeenCalledWith('fantasy-label-panel', '/assets/ui/fantasy/button-dark.png');
     const { view } = addEnemy(ENEMY_CHARACTERS.find(character => character.enemyKind === 'normal')!);
-    const worldView = scene['createWorldView']({ id: 77, kind: 'barrel', x: 900, radius: 220, state: 'active', charges: 1, progress: 0 });
+    const worldView = scene['createWorldView']({ id: 77, kind: 'barrel', x: 900, y: 700, radius: 220, state: 'active', charges: 1, progress: 0 });
     for (const labelView of [view, worldView]) {
       const children = (labelView.label as unknown as DrawNode).children;
       expect(children[0]).toMatchObject({ texture: { key: 'fantasy-label-panel' }, width: 238, height: 106, slices: [6, 6, 6, 6] });
@@ -144,8 +144,8 @@ describe('tactical and co-op Scene handoff', () => {
     expect(view.plate).toMatchObject({ strokeWidth: 2, strokeColor: 0xf6c372 });
     engine.targetId = null;
     const players = [
-      { id: 'self', heroId: 'soldier', x: 640, hp: 100, targetId: null },
-      { id: 'peer', heroId: 'wizard', x: 950, hp: 80, targetId: enemy.id },
+      { id: 'self', heroId: 'soldier', x: 640, y: 700, hp: 100, targetId: null },
+      { id: 'peer', heroId: 'wizard', x: 950, y: 700, hp: 80, targetId: enemy.id },
     ];
     scene['renderEnemies'](snapshot({ party: { selfId: 'self', players } }));
     expect(view.plate).toMatchObject({ strokeWidth: 2, strokeColor: partyColor(players, 'peer') });
@@ -163,7 +163,7 @@ describe('tactical and co-op Scene handoff', () => {
     expect(view.meaning.text).toBe('');
     expect(enemy.challenge.prompt).toBe(sentence);
 
-    engine.worldObjects = [{ id: 77, kind: 'barrel', x: 900, radius: 220, state: 'active', charges: 1, progress: 0 }];
+    engine.worldObjects = [{ id: 77, kind: 'barrel', x: 900, y: 700, radius: 220, state: 'active', charges: 1, progress: 0 }];
     const state = snapshot({ target: { id: -77, kind: 'barrel', worldObjectId: 77, prompt: sentence, hint: '', type: 'fill', length: 5, meaning: 'Quả táo', partOfSpeech: 'noun', difficulty: 1 } });
     scene['renderEnemies'](state);
     expect(scene['worldViews'].get(77)!.prompt.text).toContain('___');
@@ -175,7 +175,7 @@ describe('tactical and co-op Scene handoff', () => {
     const { scene, engine, snapshot, addEnemy } = harness();
     const { enemy, view } = addEnemy(ENEMY_CHARACTERS.find(character => character.enemyKind === 'armored')!);
     enemy.role = 'shield';
-    engine.worldObjects = [{ id: 77, kind: 'gate', x: 900, radius: 40, state: 'closed', charges: 1, progress: 0 }];
+    engine.worldObjects = [{ id: 77, kind: 'gate', x: 900, y: 700, radius: 40, state: 'closed', charges: 1, progress: 0 }];
     const state = snapshot();
     scene['renderEnemies'](state);
     expect(view.descriptor.text).toContain('HỘ VỆ');
@@ -200,8 +200,8 @@ describe('tactical and co-op Scene handoff', () => {
     const { enemy, view } = addEnemy(ENEMY_CHARACTERS.find(character => character.enemyKind === 'normal')!);
     scene.setOptions({ ...scene.options, language: 'en' });
     scene['renderEnemies'](snapshot({ party: { selfId: 'self', players: [
-      { id: 'self', heroId: 'soldier', x: 640, hp: 100, targetId: null },
-      { id: 'peer', name: 'Bạn B', heroId: 'wizard', x: 950, hp: 80, targetId: enemy.id },
+      { id: 'self', heroId: 'soldier', x: 640, y: 700, hp: 100, targetId: null },
+      { id: 'peer', name: 'Bạn B', heroId: 'wizard', x: 950, y: 700, hp: 80, targetId: enemy.id },
     ] } }));
     expect(view.protectedLabel.text).toBe('Claimed by Bạn B');
     scene['handleEvent']({ type: 'hero-skill', heroId: 'knight', skillPhase: 'block', x: 640 });
@@ -209,7 +209,7 @@ describe('tactical and co-op Scene handoff', () => {
   });
   it('lands a barrel letter on the prop, and removes that exact shot on authoritative world impact', () => {
     const { scene, engine } = harness();
-    engine.worldObjects = [{ id: 77, kind: 'barrel', x: 900, radius: 220, state: 'idle', charges: 1, progress: 0 }];
+    engine.worldObjects = [{ id: 77, kind: 'barrel', x: 900, y: 700, radius: 220, state: 'idle', charges: 1, progress: 0 }];
     scene['handleEvent']({ type: 'shot', worldObjectId: 77, shotId: 91, x: 900, glyph: 'a', firedAt: 0, impactAt: 200 });
     expect(scene['letters'][0]).toMatchObject({ worldObjectId: 77, x1: 900, y1: 464 });
     engine.clock = 200;
@@ -220,8 +220,8 @@ describe('tactical and co-op Scene handoff', () => {
   it('draws a peer shot from the peer hero and source without changing the local action/facing or hurt feedback', () => {
     const { scene, engine, snapshot } = harness();
     const state = snapshot({ party: { selfId: 'self', players: [
-      { id: 'self', heroId: 'soldier', x: 640, hp: 100, targetId: null },
-      { id: 'peer', heroId: 'wizard', x: 1000, hp: 80, targetId: null },
+      { id: 'self', heroId: 'soldier', x: 640, y: 700, hp: 100, targetId: null },
+      { id: 'peer', heroId: 'wizard', x: 1000, y: 700, hp: 80, targetId: null },
     ] } });
     vi.spyOn(engine, 'snapshot').mockReturnValue(state);
     scene['handleEvent']({ type: 'shot', playerId: 'peer', sourceX: 1000, x: 800, glyph: 'a', shotId: 32, firedAt: 0, impactAt: 200 });
@@ -236,8 +236,8 @@ describe('tactical and co-op Scene handoff', () => {
     const { enemy, view } = addEnemy(ENEMY_CHARACTERS.find(character => character.enemyKind === 'normal')!);
     const shield = vi.spyOn(scene as unknown as { drawProtectedShield: () => void }, 'drawProtectedShield');
     scene['renderEnemies'](snapshot({ party: { selfId: 'self', players: [
-      { id: 'self', heroId: 'soldier', x: 640, hp: 100, targetId: null },
-      { id: 'peer', name: 'Bạn B', heroId: 'wizard', x: 950, hp: 80, targetId: enemy.id },
+      { id: 'self', heroId: 'soldier', x: 640, y: 700, hp: 100, targetId: null },
+      { id: 'peer', name: 'Bạn B', heroId: 'wizard', x: 950, y: 700, hp: 80, targetId: enemy.id },
     ] } }));
     expect((view.protectedLabel as unknown as DrawNode).visible).toBe(true);
     expect((view.protectedLabel as unknown as DrawNode).text).toContain('Bạn B');
@@ -248,8 +248,8 @@ describe('tactical and co-op Scene handoff', () => {
     const { scene, engine, snapshot, addEnemy } = harness();
     const { enemy, actor } = addEnemy(ENEMY_CHARACTERS.find(character => character.enemyKind === 'normal')!);
     const state = snapshot({ party: { selfId: 'self', players: [
-      { id: 'self', heroId: 'soldier', x: 640, hp: 100, targetId: null },
-      { id: 'peer', heroId: 'wizard', x: 1000, hp: 80, targetId: enemy.id },
+      { id: 'self', heroId: 'soldier', x: 640, y: 700, hp: 100, targetId: null },
+      { id: 'peer', heroId: 'wizard', x: 1000, y: 700, hp: 80, targetId: enemy.id },
     ] } });
     vi.spyOn(engine, 'snapshot').mockReturnValue(state);
     scene.options.reducedMotion = false;
@@ -262,8 +262,8 @@ describe('tactical and co-op Scene handoff', () => {
   it('keeps an aggregate Boss impact from claiming the local hero was hit or shaking their view', () => {
     const { scene, engine, snapshot } = harness();
     const state = snapshot({ party: { selfId: 'self', players: [
-      { id: 'self', heroId: 'soldier', x: 640, hp: 100, targetId: null },
-      { id: 'peer', heroId: 'wizard', x: 900, hp: 60, targetId: null },
+      { id: 'self', heroId: 'soldier', x: 640, y: 700, hp: 100, targetId: null },
+      { id: 'peer', heroId: 'wizard', x: 900, y: 700, hp: 60, targetId: null },
     ] } });
     vi.spyOn(engine, 'snapshot').mockReturnValue(state);
     const ground = vi.spyOn(scene['attackEffects'], 'record');
@@ -276,18 +276,21 @@ describe('tactical and co-op Scene handoff', () => {
     expect(contact.mock.calls[0][2].x).toBeCloseTo(characterHitPoint(900, 490, getHeroCharacter('wizard'), 1).x);
     expect(scene['shakeStart']).toBe(-1000);
   });
-  it('keeps the selected barrel puzzle on a readable label rail', () => {
+  it('floats the selected barrel puzzle just above the barrel', () => {
     const { scene, engine, snapshot } = harness();
-    engine.worldObjects = [{ id: 77, kind: 'barrel', x: 900, radius: 220, state: 'idle', charges: 1, progress: 0 }];
+    engine.worldObjects = [{ id: 77, kind: 'barrel', x: 900, y: 700, radius: 220, state: 'idle', charges: 1, progress: 0 }];
     scene['renderEnemies'](snapshot({ target: { id: -77, kind: 'barrel', worldObjectId: 77, prompt: 'a _ _', hint: 'a _ _', type: 'missing', length: 3, meaning: 'Một từ', partOfSpeech: 'noun', difficulty: 1 } }));
     const view = scene['worldViews'].get(77)!;
     expect((view.label as unknown as DrawNode).visible).toBe(true);
     expect(view.label.x).toBeGreaterThanOrEqual(137); expect(view.label.x).toBeLessThanOrEqual(1143);
-    expect([178, 292]).toContain(view.label.y);
+    // The 3/4 camera keeps the puzzle over its barrel instead of on a fixed rail.
+    const barrelRow = scene['screenY'](groundRow(700));
+    expect(view.label.y).toBeLessThan(barrelRow);
+    expect(view.label.y).toBeGreaterThanOrEqual(112);
   });
   it('holds the local downed hero death pose while the party is still fighting', () => {
     const { scene, snapshot, hero } = harness();
-    const state = snapshot({ hp: 0, party: { selfId: 'self', players: [{ id: 'self', heroId: 'soldier', x: 640, hp: 0, targetId: null }] } });
+    const state = snapshot({ hp: 0, party: { selfId: 'self', players: [{ id: 'self', heroId: 'soldier', x: 640, y: 700, hp: 0, targetId: null }] } });
     scene['renderHero'](state); scene['visualClock'] = 2500; scene['renderHero'](state);
     expect(hero.texture.key).toBe(getHeroCharacter('soldier').actions.death);
     expect(scene['heroAction']?.hold).toBe(true);
