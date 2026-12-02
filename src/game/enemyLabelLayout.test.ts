@@ -37,3 +37,23 @@ describe('enemy label rails', () => {
     }
   });
 });
+
+describe('floating labels for the overhead camera', () => {
+  const req = (id: number, desiredX: number, desiredY: number, extra: Partial<EnemyLabelRequest> = {}): EnemyLabelRequest => ({ id, width: 200, desiredX, desiredY, boss: false, selected: false, ...extra });
+  it('places a lone label over its owner', () => {
+    expect(layoutEnemyLabels([req(1, 600, 300)], false)).toEqual([{ id: 1, x: 600, y: 300 }]);
+  });
+  it('separates labels of enemies standing close together without overlapping', () => {
+    const placed = layoutEnemyLabels([req(1, 600, 300), req(2, 640, 310), req(3, 620, 290, { selected: true })], false);
+    for (const a of placed) for (const b of placed) if (a.id < b.id) {
+      expect(Math.abs(a.x - b.x) >= 206 || Math.abs(a.y - b.y) >= 112).toBe(true);
+    }
+    expect(placed.find(item => item.id === 3)).toEqual({ id: 3, x: 620, y: 290 });
+  });
+  it('keeps labels inside the screen, above the dock and below the Boss bar', () => {
+    for (const item of layoutEnemyLabels([req(1, 5, 900), req(2, 1300, 0)], true)) {
+      expect(item.x).toBeGreaterThanOrEqual(118); expect(item.x).toBeLessThanOrEqual(1162);
+      expect(item.y).toBeGreaterThanOrEqual(230); expect(item.y).toBeLessThanOrEqual(460);
+    }
+  });
+});

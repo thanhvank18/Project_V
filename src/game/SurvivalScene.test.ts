@@ -17,7 +17,7 @@ vi.mock('phaser', () => ({ default: {
   Math: { Clamp: (value: number, min: number, max: number) => Math.min(max, Math.max(min, value)), Linear: (a: number, b: number, t: number) => a + (b - a) * t },
 } }));
 
-import { SurvivalScene } from './SurvivalScene';
+import { groundRow, SurvivalScene } from './SurvivalScene';
 
 /** Only Phaser's drawing boundary is replaced; Scene action selection and timing run unchanged. */
 class DrawNode {
@@ -276,14 +276,17 @@ describe('tactical and co-op Scene handoff', () => {
     expect(contact.mock.calls[0][2].x).toBeCloseTo(characterHitPoint(900, 490, getHeroCharacter('wizard'), 1).x);
     expect(scene['shakeStart']).toBe(-1000);
   });
-  it('keeps the selected barrel puzzle on a readable label rail', () => {
+  it('floats the selected barrel puzzle just above the barrel', () => {
     const { scene, engine, snapshot } = harness();
     engine.worldObjects = [{ id: 77, kind: 'barrel', x: 900, y: 700, radius: 220, state: 'idle', charges: 1, progress: 0 }];
     scene['renderEnemies'](snapshot({ target: { id: -77, kind: 'barrel', worldObjectId: 77, prompt: 'a _ _', hint: 'a _ _', type: 'missing', length: 3, meaning: 'Một từ', partOfSpeech: 'noun', difficulty: 1 } }));
     const view = scene['worldViews'].get(77)!;
     expect((view.label as unknown as DrawNode).visible).toBe(true);
     expect(view.label.x).toBeGreaterThanOrEqual(137); expect(view.label.x).toBeLessThanOrEqual(1143);
-    expect([178, 292]).toContain(view.label.y);
+    // The 3/4 camera keeps the puzzle over its barrel instead of on a fixed rail.
+    const barrelRow = scene['screenY'](groundRow(700));
+    expect(view.label.y).toBeLessThan(barrelRow);
+    expect(view.label.y).toBeGreaterThanOrEqual(112);
   });
   it('holds the local downed hero death pose while the party is still fighting', () => {
     const { scene, snapshot, hero } = harness();

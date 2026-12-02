@@ -7,7 +7,7 @@ import { localizeText, type Language } from '../i18n';
 
 interface AllyView {
   sprite: Phaser.GameObjects.Sprite; shadow: Phaser.GameObjects.Ellipse; label: Phaser.GameObjects.Text;
-  character: CharacterDefinition; x: number; facing: number; gait: number; deathAt: number | null; lastMoveAt: number;
+  character: CharacterDefinition; x: number; y: number; facing: number; gait: number; deathAt: number | null; lastMoveAt: number;
   action: { key: string; start: number; until: number; offset: number } | null;
 }
 const COLORS = [0xa9ead2, 0xffd48a, 0xcbbaff, 0x99dfff];
@@ -38,12 +38,13 @@ export class AlliedHeroes {
       view.action = { key, start: clock, until: clock + animationDuration(key), offset: 0 };
     }
   }
-  render(players: readonly PartyPlayer[], selfId: string, clock: number, ground = 490, language: Language = 'vi'): void {
+  render(players: readonly PartyPlayer[], selfId: string, clock: number, rowOf: number | ((y: number) => number) = 490, language: Language = 'vi'): void {
     const peers = players.filter(player => player.id !== selfId).slice(0, 3);
     const ids = new Set(peers.map(player => player.id));
     for (const [id, view] of this.views) if (!ids.has(id)) { this.destroy(view); this.views.delete(id); }
     for (const player of peers) {
       let view = this.views.get(player.id);
+      const worldY = player.y ?? 700, ground = typeof rowOf === 'function' ? rowOf(worldY) : rowOf;
       const character = getHeroCharacter(player.heroId);
       if (view && view.character.id !== character.id) { this.destroy(view); this.views.delete(player.id); view = undefined; }
       if (!view) {
@@ -52,21 +53,21 @@ export class AlliedHeroes {
         const shadow = this.scene.add.ellipse(player.x, ground + 3, size.width, size.height, 0x07131a, .5).setDepth(2);
         const label = this.scene.add.text(player.x, ground + 35, '', { fontFamily: '"Be Vietnam Pro", Arial, sans-serif', fontSize: '11px', fontStyle: 'bold', stroke: '#132631', strokeThickness: 4, resolution: 2 }).setOrigin(.5).setDepth(22);
         this.world.add([shadow, sprite, label]);
-        view = { character, sprite, shadow, label, x: player.x, facing: 1, gait: 0, deathAt: null, lastMoveAt: -1000, action: null };
+        view = { character, sprite, shadow, label, x: player.x, y: worldY, facing: 1, gait: 0, deathAt: null, lastMoveAt: -1000, action: null };
         this.views.set(player.id, view);
       }
-      const distance = Math.abs(player.x - view.x), changed = distance > .1;
-      if (changed && player.hp > 0) { view.lastMoveAt = clock; view.facing = player.x >= view.x ? 1 : -1; view.gait = (view.gait + distance / 84) % 1; }
+      const distance = Math.hypot(player.x - view.x, worldY - view.y), changed = distance > .1;
+      if (changed && player.hp > 0) { view.lastMoveAt = clock; if (Math.abs(player.x - view.x) > .1) view.facing = player.x >= view.x ? 1 : -1; view.gait = (view.gait + distance / 84) % 1; }
       // Server snapshots arrive less often than display frames; retain the gait between samples.
       const walking = player.hp > 0 && (changed || clock - view.lastMoveAt < 80);
-      view.x = player.x;
+      view.x = player.x; view.y = worldY;
       if (player.hp <= 0 && view.deathAt === null) view.deathAt = clock;
       if (player.hp > 0) view.deathAt = null;
       if (view.action && clock >= view.action.until) view.action = null;
       const key = view.deathAt !== null ? character.actions.death : heroAnimationKey(walking, view.action?.key, character.actions, view.action?.key === character.actions.hurt);
       const elapsed = view.deathAt !== null ? clock - view.deathAt : view.action ? clock - view.action.start + view.action.offset : walking ? view.gait * animationDuration(key) : clock;
       view.sprite.setTexture(key, spriteFrame(key, elapsed)).setOrigin(character.originX, character.originY).setScale(character.displayScale)
-        .setPosition(player.x, ground).setFlipX(view.facing < 0).setAlpha(player.hp <= 0 ? .45 : player.connected === false ? .55 : 1);
+        .setPosition(player.x, ground).setDepth(5 + ground / 2000).setFlipX(view.facing < 0).setAlpha(player.hp <= 0 ? .45 : player.connected === false ? .55 : 1);
       view.shadow.setPosition(player.x, ground + 3).setAlpha(player.hp <= 0 ? .2 : .5);
       const color = `#${partyColor(players, player.id).toString(16).padStart(6, '0')}`;
       if (view.label.style.color !== color) view.label.setColor(color);

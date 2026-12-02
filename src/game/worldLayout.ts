@@ -7,6 +7,14 @@ export const DEPTH_SCALE = 0.6;
 export const VIEW_HEIGHT = 720;
 /** Ground units of depth visible at once. */
 export const VIEW_DEPTH = VIEW_HEIGHT / DEPTH_SCALE;
+/** World-pixel row of the ground plane's far edge (y = 0). */
+export const GROUND_TOP = 70;
+/** Project a ground-plane depth to its world-pixel row; the default player depth lands on the old 490 baseline. */
+export const groundRow = (y: number): number => GROUND_TOP + y * DEPTH_SCALE;
+/** Full height of the drawn world, including the far wall and the near verge. */
+export const WORLD_PIXEL_HEIGHT = groundRow(WORLD_DEPTH) + 110;
+/** Nearer rows draw over farther rows; all characters and props share this band. */
+export const rowDepth = (row: number): number => 5 + row / 2000;
 
 export const DISTRICTS = [
   { name: 'Phố cũ', start: 0, color: 0x667c9b },

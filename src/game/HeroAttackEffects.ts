@@ -21,6 +21,8 @@ export interface HeroSkillVisual {
   height?: number;
   visualKind?: 'pierce' | 'shockwave' | 'guard' | 'sanctuary' | 'lance' | 'heal' | 'volley' | 'repel' | 'frost';
   targetX?: number;
+  /** Projected ground row of the target, for area skills that land where the enemy stands. */
+  targetY?: number;
   radius?: number;
   duration?: number;
   targets?: { enemyId?: number; x: number; y?: number }[];
@@ -79,6 +81,7 @@ export class HeroAttackEffects {
     this.bursts.push({ ...skill, height: Number.isFinite(skill.height) ? skill.height : undefined,
       direction: Number.isFinite(skill.direction) ? skill.direction : undefined,
       targetX: Number.isFinite(skill.targetX) ? skill.targetX : undefined,
+      targetY: Number.isFinite(skill.targetY) ? skill.targetY : undefined,
       targets: skill.targets?.filter(target => Number.isFinite(target.x) && (target.y === undefined || Number.isFinite(target.y))).slice(0, 6).map(target => ({ ...target })) });
     if (this.bursts.length > MAX_BURSTS) this.bursts.splice(0, this.bursts.length - MAX_BURSTS);
   }
@@ -150,7 +153,7 @@ export class HeroAttackEffects {
     const direction = skill.direction === undefined ? (skill.targetX ?? skill.x + 1) >= skill.x ? 1 : -1 : skill.direction < 0 ? -1 : 1;
     const areaAtTarget = skill.heroId === 'wizard' || skill.heroId === 'armored-axeman';
     const x = areaAtTarget ? skill.targetX ?? skill.x : skill.x;
-    const ground = skill.y, y = ground - clamp(skill.height ?? 136, 90, 220) * .5;
+    const ground = areaAtTarget && skill.targetY !== undefined ? skill.targetY : skill.y, y = ground - clamp(skill.height ?? 136, 90, 220) * .5;
     const radius = Number.isFinite(skill.radius) ? clamp(skill.radius!, 0, 380) : 0;
     const fade = (1 - progress) ** 1.3;
     const motion = reduced ? 0 : Math.sin(Math.min(1, progress * 1.4) * Math.PI / 2);

@@ -2,6 +2,8 @@ export interface EnemyLabelRequest {
   id: number;
   width: number;
   desiredX: number;
+  /** Screen row just above the enemy's head; when every request has one, labels float over their owners. */
+  desiredY?: number;
   boss: boolean;
   selected: boolean;
 }
@@ -24,6 +26,7 @@ const totalWidth = (items: readonly EnemyLabelRequest[]) => items.reduce((sum, i
 
 /** Two existing label rails; the active encounter has at most six enemies and one Boss. */
 export function layoutEnemyLabels(requests: readonly EnemyLabelRequest[], bossHud: boolean): EnemyLabelPlacement[] {
+  if (requests.length && requests.every(request => request.desiredY !== undefined)) return floatingLabels(requests, bossHud);
   const lower: EnemyLabelRequest[] = [], upper: EnemyLabelRequest[] = [];
   // Skill HUD occupies x38..320/y108..~200; Boss HUD occupies x420..860 on the upper rail.
   const upperLeft = bossHud ? 860 + GAP : 340 + GAP;
@@ -47,4 +50,36 @@ export function layoutEnemyLabels(requests: readonly EnemyLabelRequest[], bossHu
     return sorted.map((item, index) => ({ id: item.id, x: positions[index], y }));
   };
   return [...pack(lower, EDGE, 292), ...pack(upper, upperLeft, 178)];
+}
+
+const LABEL_HEIGHT = 112;
+const TOP = 112;
+// Keeps the whole 106px panel above the typing dock.
+const BOTTOM = 460;
+/**
+ * The 3/4 camera spreads enemies over depth, so a fixed rail would point far away from them.
+ * Labels start over their owner and step upward only when they would overlap one already placed.
+ * Bosses and the selected enemy are placed first so they keep the spot nearest their owner.
+ */
+function floatingLabels(requests: readonly EnemyLabelRequest[], bossHud: boolean): EnemyLabelPlacement[] {
+  const placed: { id: number; x: number; y: number; width: number }[] = [];
+  const top = bossHud ? 230 : TOP;
+  const ordered = [...requests].sort((a, b) => Number(b.boss) - Number(a.boss) || Number(b.selected) - Number(a.selected) || (b.desiredY ?? 0) - (a.desiredY ?? 0) || a.id - b.id);
+  const overlaps = (x: number, y: number, width: number) => placed.some(other =>
+    Math.abs(other.x - x) < (other.width + width) / 2 + GAP / 2 && Math.abs(other.y - y) < LABEL_HEIGHT);
+  for (const request of ordered) {
+    const x = Math.max(EDGE + request.width / 2, Math.min(WIDTH - EDGE - request.width / 2, request.desiredX));
+    let y = Math.max(top, Math.min(BOTTOM, request.desiredY ?? BOTTOM));
+    // Try upward first (labels belong above heads), then downward, a bounded number of steps.
+    let chosen = y;
+    for (let step = 0; step <= 12 && overlaps(x, chosen, request.width); step++) {
+      const up = y - (step + 1) * LABEL_HEIGHT * .5, down = y + (step + 1) * LABEL_HEIGHT * .5;
+      if (up >= top && !overlaps(x, up, request.width)) { chosen = up; break; }
+      if (down <= BOTTOM && !overlaps(x, down, request.width)) { chosen = down; break; }
+      chosen = up >= top ? up : down;
+    }
+    y = chosen;
+    placed.push({ id: request.id, x, y, width: request.width });
+  }
+  return placed.map(({ id, x, y }) => ({ id, x, y }));
 }
