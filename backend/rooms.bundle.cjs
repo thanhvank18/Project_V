@@ -8924,6 +8924,8 @@ function createActorState(heroId, x) {
 // src/game/engine.ts
 var PLAYER_X = 640;
 var PLAYER_SPEED = 160;
+var FIRST_SPAWN_MS = 4500;
+var spawnInterval = (words) => Math.max(2800, 5200 - words * 40);
 var LEAP_SPEED_BONUS = 3;
 var PLAYER_BOUNDS = { min: 240, max: WORLD_WIDTH - 240 };
 var BOSS_SLAM_RANGE = 300;
@@ -9233,7 +9235,7 @@ var GameEngine = class {
     this.reservations.clear();
     this.summary = null;
     this.lastPlayerHurt = -Infinity;
-    this.nextSpawn = 6500;
+    this.nextSpawn = FIRST_SPAWN_MS;
     this.nextBoss = mode === "boss" ? 18e4 : 9e4;
     this.healingProgress = /* @__PURE__ */ new Map();
     this.claims.clear();
@@ -9317,7 +9319,7 @@ var GameEngine = class {
       }
     }
     if (this.clock >= this.nextSpawn) {
-      const cap = boss ? 3 : Math.min(6, 4 + Math.floor(this.words / 20));
+      const cap = boss ? 3 : Math.min(6, 4 + Math.floor(this.words / 12));
       if (this.enemies.length < cap) {
         const roll = this.rand();
         const kind = this.words >= 4 && roll > 0.82 ? "armored" : this.words >= 2 && roll > 0.55 ? "runner" : "normal";
@@ -9325,7 +9327,7 @@ var GameEngine = class {
         if (!boss && this.words >= 4 && this.clock >= this.nextFormationAt && this.enemies.length <= cap - 2) this.spawnFormation(side);
         else this.spawn(kind, side);
       }
-      this.nextSpawn = this.clock + Math.max(4e3, 6500 - this.words * 35);
+      this.nextSpawn = this.clock + spawnInterval(this.words);
       this.spawnActorSequence++;
     }
   }
@@ -10545,8 +10547,88 @@ function mergeEnglishDefinitions(words, value) {
     };
   });
 }
+var FORM_NOTE = /\((?:dạng -ing|dạng hiện tại|quá khứ|phân từ|ngôi thứ ba|số nhiều) của [a-z]+/u;
+var IRREGULAR = {
+  been: "be",
+  was: "be",
+  were: "be",
+  are: "be",
+  had: "have",
+  has: "have",
+  said: "say",
+  saw: "see",
+  seen: "see",
+  took: "take",
+  taken: "take",
+  gave: "give",
+  given: "give",
+  told: "tell",
+  knew: "know",
+  known: "know",
+  heard: "hear",
+  brought: "bring",
+  thought: "think",
+  bought: "buy",
+  caught: "catch",
+  taught: "teach",
+  made: "make",
+  went: "go",
+  gone: "go",
+  came: "come",
+  got: "get",
+  won: "win",
+  ran: "run",
+  ate: "eat",
+  eaten: "eat",
+  wrote: "write",
+  written: "write",
+  spoke: "speak",
+  spoken: "speak",
+  found: "find",
+  left: "leave",
+  felt: "feel",
+  kept: "keep",
+  held: "hold",
+  stood: "stand",
+  sat: "sit",
+  lost: "lose",
+  paid: "pay",
+  sold: "sell",
+  sent: "send",
+  spent: "spend",
+  built: "build",
+  children: "child",
+  men: "man",
+  women: "woman",
+  feet: "foot",
+  teeth: "tooth",
+  mice: "mouse"
+};
+var clue = (meaning) => meaning.toLowerCase().replace(/\s*\([^)]*\)\s*/gu, " ").replace(/[.,;:!?\s]+/gu, " ").trim();
+function isGrammaticalForm(word, bank) {
+  const note = FORM_NOTE.exec(word.meaning);
+  if (note && bank.has(note[0].split(" ").at(-1))) return true;
+  const a = word.answer;
+  const bases = [
+    IRREGULAR[a],
+    a.endsWith("ing") && a.slice(0, -3),
+    a.endsWith("ing") && `${a.slice(0, -3)}e`,
+    a.endsWith("ing") && a.at(-4) === a.at(-5) && a.slice(0, -4),
+    a.endsWith("ed") && a.slice(0, -2),
+    a.endsWith("ed") && a.slice(0, -1),
+    a.endsWith("ied") && `${a.slice(0, -3)}y`,
+    a.endsWith("s") && a.slice(0, -1),
+    a.endsWith("es") && a.slice(0, -2),
+    a.endsWith("ies") && `${a.slice(0, -3)}y`
+  ];
+  return bases.some((base) => {
+    const lemma = base && base !== a ? bank.get(base) : void 0;
+    return !!lemma && clue(lemma.meaning) === clue(word.meaning) && (lemma.learningLevel ?? 10) <= (word.learningLevel ?? 10);
+  });
+}
 function vocabularyForLanguage(words, language) {
-  const bank = words.filter((word) => language === "vi" || word.englishMeaning).map((word) => ({
+  const byAnswer = new Map(words.map((word) => [word.answer, word]));
+  const bank = words.filter((word) => (language === "vi" || word.englishMeaning) && !isGrammaticalForm(word, byAnswer)).map((word) => ({
     ...word,
     meaning: language === "en" ? word.englishMeaning : word.meaning,
     translationHint: void 0

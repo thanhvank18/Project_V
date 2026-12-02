@@ -66,9 +66,35 @@ export function mergeEnglishDefinitions(words: readonly Word[], value: unknown):
   });
 }
 
+const FORM_NOTE = /\((?:dạng -ing|dạng hiện tại|quá khứ|phân từ|ngôi thứ ba|số nhiều) của [a-z]+/u;
+const IRREGULAR: Record<string, string> = { been: 'be', was: 'be', were: 'be', are: 'be', had: 'have', has: 'have',
+  said: 'say', saw: 'see', seen: 'see', took: 'take', taken: 'take', gave: 'give', given: 'give', told: 'tell', knew: 'know',
+  known: 'know', heard: 'hear', brought: 'bring', thought: 'think', bought: 'buy', caught: 'catch', taught: 'teach', made: 'make',
+  went: 'go', gone: 'go', came: 'come', got: 'get', won: 'win', ran: 'run', ate: 'eat', eaten: 'eat', wrote: 'write',
+  written: 'write', spoke: 'speak', spoken: 'speak', found: 'find', left: 'leave', felt: 'feel', kept: 'keep', held: 'hold',
+  stood: 'stand', sat: 'sit', lost: 'lose', paid: 'pay', sold: 'sell', sent: 'send', spent: 'spend', built: 'build',
+  children: 'child', men: 'man', women: 'woman', feet: 'foot', teeth: 'tooth', mice: 'mouse' };
+const clue = (meaning: string) => meaning.toLowerCase().replace(/\s*\([^)]*\)\s*/gu, ' ').replace(/[.,;:!?\s]+/gu, ' ').trim();
+
+/** Grammatical forms (went, working, children) restate a lemma's clue, so the typed answer would be a guess. */
+export function isGrammaticalForm(word: Word, bank: ReadonlyMap<string, Word>): boolean {
+  const note = FORM_NOTE.exec(word.meaning);
+  if (note && bank.has(note[0].split(' ').at(-1)!)) return true;
+  const a = word.answer;
+  const bases = [IRREGULAR[a], a.endsWith('ing') && a.slice(0, -3), a.endsWith('ing') && `${a.slice(0, -3)}e`,
+    a.endsWith('ing') && a.at(-4) === a.at(-5) && a.slice(0, -4), a.endsWith('ed') && a.slice(0, -2), a.endsWith('ed') && a.slice(0, -1),
+    a.endsWith('ied') && `${a.slice(0, -3)}y`, a.endsWith('s') && a.slice(0, -1), a.endsWith('es') && a.slice(0, -2), a.endsWith('ies') && `${a.slice(0, -3)}y`];
+  return bases.some(base => {
+    const lemma = base && base !== a ? bank.get(base) : undefined;
+    // Keep the more common spelling: "morning" outranks the rare lemma "morn" with the same clue.
+    return !!lemma && clue(lemma.meaning) === clue(word.meaning) && (lemma.learningLevel ?? 10) <= (word.learningLevel ?? 10);
+  });
+}
+
 /** Both modes retain the same canonical history keys. Never serve untranslated clues in English. */
 export function vocabularyForLanguage(words: readonly Word[], language: 'vi' | 'en'): Word[] {
-  const bank = words.filter(word => language === 'vi' || word.englishMeaning).map(word => ({ ...word,
+  const byAnswer = new Map(words.map(word => [word.answer, word]));
+  const bank = words.filter(word => (language === 'vi' || word.englishMeaning) && !isGrammaticalForm(word, byAnswer)).map(word => ({ ...word,
     meaning: language === 'en' ? word.englishMeaning! : word.meaning, translationHint: undefined as string | undefined }));
   const groups = new Map<string, Word[]>();
   for (const word of bank) {
