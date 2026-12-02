@@ -29,7 +29,7 @@ export function CombatStatus({ combat, hasTarget, active }: { combat: Snapshot['
   const { t } = useLanguage();
   if (!active || !hasTarget || combat?.class !== 'melee' || (combat.inRange && combat.queued === 0)) return null;
   // Letters fly as sword waves from any distance; only the last letter waits for the leap.
-  const action = combat.approaching ? t('Nhảy vào kết liễu') : combat.queued > 0 ? t('Gõ tiếp để nhảy vào kết liễu')
-    : !combat.inRange ? t('Gõ để tung kiếm khí') : '';
+  const action = combat.approaching ? t('Nhảy vào kết liễu') : combat.queued > 0 ? t('Gõ tiếp để nhảy vào kết liễu') : '';
+  if (!action) return null;
   return <p id="combat-status" className="combat-status" role="status" aria-live="polite">{action}</p>;
 }

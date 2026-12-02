@@ -16,7 +16,7 @@ export function GameHelp() {
       <div><dt>{t("Tiến độ học")}</dt><dd>{t("Trận mới bắt đầu bậc 1; mỗi 20 từ hoàn thành tăng một bậc, tối đa bậc 10. Mỗi từ chỉ xuất hiện một lần, kể cả qua các trận. Hết kho và dọn sạch đợt cuối là chiến thắng.")}</dd></div>
       <div><dt>{t("Sổ từ")}</dt><dd>{t("Sau trận, xem lại vài từ vừa gặp cùng nghĩa, từ loại và ví dụ có sẵn. Trong sổ Từ đã gặp, bấm loa để nghe tiếng Anh hoặc ngôi sao để lưu yêu thích. Ôn trong sổ không đưa từ trở lại trận.")}</dd></div>
       <div><dt>{t("Chơi cùng bạn")}</dt><dd>{t("Gửi mã phòng 6 số cho bạn bè. Tối đa 4 người, mỗi người chọn một anh hùng khác nhau; chủ phòng bắt đầu trận.")}</dd></div>
-      <div><dt>{t("Tạm dừng")}</dt><dd><kbd>Esc</kbd>{t(" để nghỉ. Chơi một mình sẽ dừng trận; trong phòng trực tuyến chỉ dừng điều khiển của bạn, thế giới vẫn tiếp tục. Chuyển tab cũng dừng điều khiển.")}</dd></div>
+      <div><dt>{t("Tạm dừng")}</dt><dd><kbd>Esc</kbd>{t(" để nghỉ. Chơi một mình sẽ dừng hẳn trận, kể cả khi bạn ở một mình trong phòng. Khi chơi cùng bạn, trận vẫn tiếp tục cho đồng đội và chỉ dừng điều khiển của bạn. Chuyển tab cũng tạm dừng.")}</dd></div>
     </dl>
     <p className="help-note">{t("Khi máu dưới 30%, cảnh chơi chao nhẹ và tối viền. Bật Giảm chuyển động để tắt rung và chao. Dùng bộ gõ tiếng Anh; bản chơi hiện dành cho máy tính có bàn phím.")}</p>
   </div>;

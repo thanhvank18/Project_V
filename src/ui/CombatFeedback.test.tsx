@@ -74,7 +74,7 @@ describe('combat feedback', () => {
     expect(retreating).toContain('Type again to leap in for the finish');
     expect(retreating).not.toContain('Nhảy vào');
     const idle = renderToStaticMarkup(<LanguageProvider><CombatStatus combat={{ ...melee, approaching: false, queued: 0 }} hasTarget active /></LanguageProvider>);
-    expect(idle).toContain('Type to throw sword waves');
+    expect(idle).toBe('');
   });
 
   it('keeps contextual combat text out of ranged, idle, paused and targetless states', () => {

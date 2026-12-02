@@ -67,7 +67,7 @@ describe('bilingual React surfaces', () => {
     expect(html).toContain('Player 2');
     expect(html).toContain('This hero is already taken.');
     // A room always offers the way back to solo play.
-    expect(html).toMatch(/<button class="text-button">Solo<\/button>/);
+    expect(html).toMatch(/<button class="text-button">Play solo<\/button>/);
     expect(html).not.toContain('Người chơi');
     expect(html).not.toContain('Tu sĩ');
   });
