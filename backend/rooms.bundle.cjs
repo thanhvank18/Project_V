@@ -9720,6 +9720,15 @@ var GameEngine = class {
       this.movement = 0;
     }
   }
+  /** Freezes the whole match, party or not. Rooms call it only when no one else is playing. */
+  pauseMatch() {
+    this.cancelApproach();
+    this.movement = 0;
+    if (this.phase === "playing" || this.phase === "countdown") {
+      this.phase = "paused";
+      this.countdown = 0;
+    }
+  }
   resume() {
     if (this.phase === "paused") {
       this.phase = "countdown";
@@ -11095,6 +11104,14 @@ var RoomHub = class {
       this.recordCompletedRun(room);
       room.engine = null;
       this.broadcastLobby(room);
+      return;
+    }
+    if (message.type === "pause" || message.type === "resume") {
+      if (!room.engine) fail("Ch\u01B0a c\xF3 tr\u1EADn \u0111ang ch\u01A1i.");
+      const solo = room.members.filter((member) => member.connected).length <= 1;
+      if (message.type === "pause" && solo) room.engine.pauseMatch();
+      if (message.type === "resume" && room.engine.snapshot().phase === "paused") room.engine.resume();
+      this.broadcastFrame(room);
       return;
     }
     if (message.type !== "command" || !room.engine) fail("Ch\u01B0a c\xF3 tr\u1EADn \u0111ang ch\u01A1i.");

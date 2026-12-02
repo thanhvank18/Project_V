@@ -742,6 +742,12 @@ export class GameEngine implements EnginePort {
     if (this.phase === 'playing' || this.phase === 'countdown') { this.phase = 'paused'; this.countdown = 0; this.movement = 0; }
   }
 
+  /** Freezes the whole match, party or not. Rooms call it only when no one else is playing. */
+  pauseMatch(): void {
+    this.cancelApproach(); this.movement = 0;
+    if (this.phase === 'playing' || this.phase === 'countdown') { this.phase = 'paused'; this.countdown = 0; }
+  }
+
   resume(): void {
     if (this.phase === 'paused') { this.phase = 'countdown'; this.countdown = 2000; }
   }

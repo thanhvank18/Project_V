@@ -282,14 +282,29 @@ describe('room client transitions through the public transport', () => {
     expect(port.snapshot().vocabulary.remaining).toBe(0);
   });
 
+  it('opens solo play on the device and only connects for a saved seat or a shared deck', () => {
+    const solo = client(); solo.open();
+    expect(StubSocket.instances).toHaveLength(0);
+    expect(solo.snapshot().phase).toBe('menu');
+    let status = '';
+    solo.subscribeRoom(room => { status = room.status; });
+    expect(status).toBe('offline');
+    sessionStorage.setItem('zvs-room-session-v1', 'seat');
+    client().open();
+    expect(StubSocket.instances).toHaveLength(1);
+    deckClient().port.open();
+    expect(StubSocket.instances).toHaveLength(2);
+  });
+
   it('pauses only local commands, retains the party state and resumes typing', () => {
     const port = client(); port.connect();
     const socket = StubSocket.instances[0]; socket.open();
     const snapshot = acknowledge(socket, port);
     port.setMovement(1); port.pause();
-    expect(socket.sent.slice(-2).map(message => message.command)).toEqual([
+    expect(socket.sent.slice(-3, -1).map(message => message.command)).toEqual([
       { kind: 'move', direction: 0 }, { kind: 'cancel-approach' },
     ]);
+    expect(socket.sent.at(-1)).toEqual({ type: 'pause' });
     expect(port.snapshot()).toMatchObject({ phase: 'paused', hp: 64, party: snapshot.party });
     const sent = socket.sent.length;
     port.typeKey('a'); port.cycleTarget(); port.useItem('health'); port.interactWorld(); port.cancelApproach();

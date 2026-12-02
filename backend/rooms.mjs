@@ -198,6 +198,14 @@ export class RoomHub {
       this.recordCompletedRun(room);
       room.engine = null; this.broadcastLobby(room); return;
     }
+    if (message.type === 'pause' || message.type === 'resume') {
+      if (!room.engine) fail('Chưa có trận đang chơi.');
+      // A solo room freezes for real. In co-op the match keeps running for teammates.
+      const solo = room.members.filter(member => member.connected).length <= 1;
+      if (message.type === 'pause' && solo) room.engine.pauseMatch();
+      if (message.type === 'resume' && room.engine.snapshot().phase === 'paused') room.engine.resume();
+      this.broadcastFrame(room); return;
+    }
     if (message.type !== 'command' || !room.engine) fail('Chưa có trận đang chơi.');
     if (!Number.isSafeInteger(message.seq) || message.seq < 0 || message.seq <= (session.lastSeq ?? -1)) return;
     const command = message.command;

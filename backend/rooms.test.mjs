@@ -151,6 +151,33 @@ describe('authoritative PIN rooms', () => {
       .some(event => event.type === 'shot' && event.playerId === host.session.id)).toBe(true);
   });
 
+  it('freezes a solo room on pause but keeps a co-op match running for teammates', () => {
+    const solo = fixture(1);
+    const [player] = solo.clients;
+    start(solo.hub, player);
+    const room = solo.hub.rooms.get(player.session.pin);
+    solo.advance(3000);
+    solo.hub.receive(player.session, { type: 'pause' });
+    const frozen = room.engine.snapshot();
+    expect(frozen.phase).toBe('paused');
+    solo.advance(5000);
+    expect(room.engine.snapshot().elapsed).toBe(frozen.elapsed);
+    expect(player.messages.at(-1).snapshot.phase).toBe('paused');
+    solo.hub.receive(player.session, { type: 'resume' });
+    expect(room.engine.snapshot().phase).toBe('countdown');
+
+    const party = fixture(2);
+    const [host, guest] = party.clients;
+    join(party.hub, guest, host); start(party.hub, host);
+    const shared = party.hub.rooms.get(host.session.pin);
+    party.advance(3000);
+    party.hub.receive(guest.session, { type: 'pause' });
+    const before = shared.engine.snapshot().elapsed;
+    party.advance(1000);
+    expect(shared.engine.snapshot().phase).not.toBe('paused');
+    expect(shared.engine.snapshot().elapsed).toBeGreaterThan(before);
+  });
+
   it('unions every member history before allocating new words', () => {
     const { hub, clients: [host, guest] } = fixture(2);
     const allowed = WORDS.slice(0, 8).map(word => word.answer);

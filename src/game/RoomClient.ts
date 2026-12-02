@@ -322,9 +322,16 @@ export class RoomClient implements EnginePort {
       // autonomous melee movement before input is locally paused, without losing the word.
       this.cancelApproach();
       this.localPaused = true;
+      // The server freezes the match when this player is alone in the room.
+      this.send({ type: 'pause' });
     }
   }
-  resume(): void { if (this.state.status === 'offline') this.local.resume(); else if (this.state.status === 'playing') this.localPaused = false; }
+  resume(): void {
+    if (this.state.status === 'offline') { this.local.resume(); return; }
+    if (this.state.status !== 'playing') return;
+    this.localPaused = false;
+    if (this.remote?.phase === 'paused') this.send({ type: 'resume' });
+  }
   toMenu(): void {
     if (this.state.status === 'offline') {
       if (this.customDeck) this.local = this.createLocal(this.state.language);
@@ -350,9 +357,15 @@ export class RoomClient implements EnginePort {
     if (this.socket?.readyState === WebSocket.OPEN && !this.disposed) this.send({ type: 'create' });
     else { this.resumeToken = ''; this.reconnects = 0; this.connect(); }
   }
+  /** Solo play runs on this device with no network delay; rooms open only for co-op, shared decks or a saved seat. */
+  open(): void {
+    if (this.customDeck || this.resumeToken) this.connect();
+    else this.playOffline();
+  }
   playOffline(): void {
     if (!this.activeDeck()) return;
-    this.dispose(); this.remote = this.displaySnapshot = null; this.remoteEnemies = []; this.remoteObjects = []; this.events = [];
+    this.dispose(); this.resumeToken = '';
+    try { sessionStorage.removeItem(this.sessionKey); } catch { /* Storage is optional. */ } this.remote = this.displaySnapshot = null; this.remoteEnemies = []; this.remoteObjects = []; this.events = [];
     this.local.toMenu(); this.local.setHero(this.preferredHero);
     this.syncLocalSeen();
     this.update({ ...initialRoom(this.state.language), status: 'offline', leaderboard: undefined }); this.watchExpiry();
