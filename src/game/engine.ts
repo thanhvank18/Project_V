@@ -15,6 +15,8 @@ export { WORLD_WIDTH } from './worldLayout';
 
 export const PLAYER_X = 640;
 export const PLAYER_SPEED = 160;
+/** Extra speed multiple while a melee hero leaps in for the finishing letter. */
+export const LEAP_SPEED_BONUS = 3;
 export const PLAYER_BOUNDS = { min: 240, max: WORLD_WIDTH - 240 };
 export const BOSS_SLAM_RANGE = 300;
 export const JAM_MS = 300;
@@ -460,7 +462,9 @@ export class GameEngine implements EnginePort {
     if (!direction) return;
     const knightAdvance = this.heroId === 'knight' && this.clock < this.heroGuardUntil
       && facingTarget && direction === Math.sign(facingTarget.x - this.playerX) ? .25 : 0;
-    const speed = PLAYER_SPEED * (1 + this.momentum * .03 + (this.clock < this.dashUntil ? .4 : 0) + knightAdvance);
+    // The finisher leap covers ground several times faster than walking.
+    const leap = approach && this.queuedLetters.some(letter => letter.final) ? LEAP_SPEED_BONUS : 0;
+    const speed = PLAYER_SPEED * (1 + this.momentum * .03 + (this.clock < this.dashUntil ? .4 : 0) + knightAdvance + leap);
     let next = Math.max(PLAYER_BOUNDS.min, Math.min(PLAYER_BOUNDS.max,
       this.playerX + direction * speed * delta / 1000));
     if (!this.movement && target) {
@@ -548,10 +552,12 @@ export class GameEngine implements EnginePort {
     const final = possibilities.includes(next);
     if (melee) {
       this.combatPaused = false;
+      // Every letter but the last is a sword wave thrown from where the hero stands. The last
+      // letter is the finisher: the hero leaps into reach and cuts the target down up close.
+      if (!final) { this.launchLetter(target, { index, glyph: key, final }); return; }
       this.queuedChallengeId = target.challenge.id;
-      // Retyping an already launched position does not create another visual, hit or charge.
-      if (!target.challenge.credited.has(index) || final) this.queuedLetters.push({ index, glyph: key, final });
-      if (!this.movement && this.queuedLetters.length) this.approachTargetId = target.id;
+      this.queuedLetters.push({ index, glyph: key, final });
+      if (!this.movement) this.approachTargetId = target.id;
       this.releaseMeleeLetter();
       return;
     }
@@ -603,7 +609,8 @@ export class GameEngine implements EnginePort {
         firedAt: this.clock, due: this.clock + duration, final, glyph: key, effective: true });
     }
     this.emit({ type: 'shot', shotId, challengeId: target.challenge.id, ...(world ? { worldObjectId: world.id } : { enemyId: target.id }),
-      x: target.x, sourceX: this.playerX, glyph: key, duration, effective, firedAt: this.clock, impactAt: this.clock + duration });
+      x: target.x, sourceX: this.playerX, glyph: key, duration, effective, firedAt: this.clock, impactAt: this.clock + duration,
+      ...(final && getHeroCombat(this.heroId).class === 'melee' ? { finisher: true } : {}) });
     if (effective && target.kind !== 'barrel') this.chargeHeroSkill(target);
     if (final) {
       // A short alternative may finish on a position already credited by a longer alternative.
@@ -803,7 +810,9 @@ export class GameEngine implements EnginePort {
       phase: this.phase, hp: this.hp, maxHp: this.playerMaxHp(), playerX: this.playerX, score: this.score, combo: this.combo, bestCombo: this.bestCombo,
       combat: { class: combat.class, range: combat.range, inRange: !!combatTarget && this.inAttackRange(combatTarget),
         approaching: !this.combatPaused && !this.movement && !!combatTarget && this.approachTargetId === combatTarget.id
-          && this.queuedLetters.length > 0 && !this.inAttackRange(combatTarget), queued: this.queuedLetters.length },
+          && this.queuedLetters.length > 0 && !this.inAttackRange(combatTarget), queued: this.queuedLetters.length,
+        leaping: !this.combatPaused && !this.movement && !!combatTarget && this.approachTargetId === combatTarget.id
+          && this.queuedLetters.some(letter => letter.final) && !this.inAttackRange(combatTarget) },
       kills: this.kills, words: this.words, elapsed: this.clock, input: this.input, locked: this.input.length > 0,
       jamRemaining: Math.max(0, this.jamUntil - this.clock), countdown: this.countdown, enemyCount: this.enemies.length,
       target: target ? { id: target.id, kind: target.kind, prompt: target.challenge.prompt,

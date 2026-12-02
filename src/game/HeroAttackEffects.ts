@@ -26,9 +26,14 @@ export interface HeroSkillVisual {
   targets?: { enemyId?: number; x: number; y?: number }[];
 }
 
+/** A letter landing (impact) or a melee hero's closing cut (finisher), drawn at the contact point. */
+export interface HeroStrikeVisual { heroId: string; x: number; y: number; at: number; direction: number; kind: 'impact' | 'finisher' }
+
 type Graphics = Phaser.GameObjects.Graphics;
 type Weapon = 'arrow' | 'volley' | 'axe' | 'sword' | 'spear' | 'holy-spear' | 'holy-light' | 'blade' | 'arcane';
 const MAX_BURSTS = 12;
+const MAX_STRIKES = 24;
+const STRIKE_LIFETIME = { impact: 260, finisher: 520 } as const;
 const SKILL_LIFETIME = 750;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const weaponByHero: Record<string, Weapon> = {
@@ -65,13 +70,57 @@ function arrow(g: Graphics, point: EffectPoint, dx: number, dy: number, size: nu
   stroke(g, color, alpha * .8, 2, at(-34 * size, 5 * size), at(-26 * size));
 }
 
+/** A curved crescent of cutting energy: the thrown "sword wave" of a melee letter, bulging toward its flight direction. */
+function swordWave(g: Graphics, point: EffectPoint, dx: number, dy: number, size: number, color: number, core: number, alpha: number, width = 1): void {
+  const nx = -dy, ny = dx;
+  const at = (along: number, side: number): EffectPoint => ({ x: point.x + dx * along + nx * side, y: point.y + dy * along + ny * side });
+  const radius = 34 * size * width, thick = 13 * size, segments = 10, spread = 1.25;
+  // Outer glow, bright blade, then a white cutting edge; each is an arc thickest at its centre.
+  for (const [grow, tint, a, thickness] of [[1.18, color, alpha * .3, 1.5], [1, color, alpha * .85, 1], [.97, core, alpha, .38]] as const) {
+    g.fillStyle(tint, clamp(a, 0, 1));
+    for (let index = 0; index < segments; index++) {
+      const quad = [index, index + 1].flatMap(step => {
+        const angle = -spread + 2 * spread * step / segments;
+        const taper = Math.cos(angle / spread * Math.PI / 2);
+        const outer = radius * grow, inner = outer - thick * thickness * taper - 1;
+        const back = radius * .55;
+        return [at(Math.cos(angle) * outer - back, Math.sin(angle) * outer), at(Math.cos(angle) * inner - back, Math.sin(angle) * inner)];
+      });
+      g.fillTriangle(quad[0].x, quad[0].y, quad[1].x, quad[1].y, quad[2].x, quad[2].y);
+      g.fillTriangle(quad[1].x, quad[1].y, quad[3].x, quad[3].y, quad[2].x, quad[2].y);
+    }
+  }
+}
+function glow(g: Graphics, x: number, y: number, radius: number, color: number, alpha: number): void {
+  for (let ring = 3; ring >= 1; ring--) g.fillStyle(color, clamp(alpha * (.18 + (3 - ring) * .22), 0, 1)).fillCircle(x, y, radius * ring / 3);
+}
+/** A fading streak behind a projectile, sampled along its real flight direction. */
+function trail(g: Graphics, point: EffectPoint, dx: number, dy: number, length: number, color: number, alpha: number, width: number): void {
+  const steps = 5;
+  // Kept short so the streak stays local to the glyph instead of drawing a beam across the path.
+  length = Math.min(length, 60);
+  for (let step = 0; step < steps; step++) {
+    const a = step / steps, b = (step + 1) / steps;
+    stroke(g, color, alpha * (1 - a) ** 1.4, Math.max(1, width * (1 - a * .7)),
+      { x: point.x - dx * length * a, y: point.y - dy * length * a }, { x: point.x - dx * length * b, y: point.y - dy * length * b });
+  }
+}
+
 /** Stateless projectile ornaments and a bounded activation queue; no scene timers or independent tweens. */
 export class HeroAttackEffects {
   private bursts: HeroSkillVisual[] = [];
+  private strikes: HeroStrikeVisual[] = [];
 
   get activeSkillCount(): number { return this.bursts.length; }
+  get activeStrikeCount(): number { return this.strikes.length; }
 
-  reset(): void { this.bursts = []; }
+  reset(): void { this.bursts = []; this.strikes = []; }
+
+  emitStrike(strike: HeroStrikeVisual): void {
+    if (![strike.x, strike.y, strike.at].every(Number.isFinite)) return;
+    this.strikes.push({ ...strike, direction: strike.direction < 0 ? -1 : 1 });
+    if (this.strikes.length > MAX_STRIKES) this.strikes.splice(0, this.strikes.length - MAX_STRIKES);
+  }
 
   emitSkill(skill: HeroSkillVisual): void {
     if (![skill.x, skill.y, skill.at].every(Number.isFinite)) return;
@@ -107,36 +156,62 @@ export class HeroAttackEffects {
       } else diamond(g, x - direction * 18 * size, y + 12 * size, 3 * size, weapon === 'holy-light' ? colors.gold : colors.purple, alpha);
       return;
     }
-    if (weapon === 'arrow' || weapon === 'volley') {
-      arrow(g, shot.point, dx, dy, size, weapon === 'volley' ? colors.blue : colors.gold, alpha);
-      if (weapon === 'volley') for (const side of [-1, 1]) arrow(g,
-        { x: x - dx * 12 * size - dy * side * 17 * size, y: y - dy * 12 * size + dx * side * 17 * size },
-        dx, dy, size * .45, colors.blue, alpha * .6);
-    } else if (weapon === 'spear' || weapon === 'holy-spear') {
-      const color = weapon === 'holy-spear' ? colors.gold : colors.silver;
-      stroke(g, color, alpha * .75, 2, { x: x - dx * 45 * size, y: y - dy * 45 * size }, { x: x - dx * 15 * size, y: y - dy * 15 * size });
-      const front = { x: x + dx * 21 * size, y: y + dy * 21 * size };
-      diamond(g, front.x, front.y, 6 * size, color, alpha);
-      if (weapon === 'holy-spear') cross(g, x - direction * 26 * size, y - 11 * size, 4 * size, colors.gold, .55);
-    } else if (weapon === 'axe') {
-      const backX = x - direction * 25 * size;
-      stroke(g, colors.gold, .6, 3, { x: backX - direction * 12 * size, y: y + 14 * size }, { x: backX, y: y - 13 * size });
-      crescent(g, backX, y, 14 * size, direction, colors.gold, .7);
-    } else if (weapon === 'sword' || weapon === 'blade') {
-      crescent(g, x - direction * 25 * size, y, 16 * size, direction, weapon === 'blade' ? colors.blue : colors.silver, .6);
-      if (weapon === 'blade') stroke(g, colors.blue, .4, 2, { x: x - direction * 39 * size, y: y + 14 * size }, { x: x - direction * 15 * size, y: y + 9 * size });
+    const travelled = Math.hypot(x - shot.from.x, y - shot.from.y);
+    if (weapon === 'sword' || weapon === 'blade' || weapon === 'axe' || weapon === 'spear' || weapon === 'holy-spear') {
+      // Melee letters fly as sword waves ("kiếm khí") wrapped around the glyph.
+      const palette = { sword: [colors.silver, 0xffffff], blade: [colors.blue, 0xe8f8ff], axe: [colors.gold, 0xfff1c9],
+        spear: [colors.silver, 0xffffff], 'holy-spear': [colors.gold, 0xfffbe6] }[weapon];
+      const width = weapon === 'axe' ? 1.25 : weapon === 'spear' || weapon === 'holy-spear' ? .7 : 1;
+      const pulse = 1 + Math.sin(shot.progress * Math.PI) * .18;
+      trail(g, { x: x - dx * 10 * size, y: y - dy * 10 * size }, dx, dy, Math.min(travelled, 70 * size), palette[0], .55, 5 * size);
+      for (const [back, fade] of [[26, .22], [13, .42]] as const)
+        swordWave(g, { x: x - dx * back * size, y: y - dy * back * size }, dx, dy, size * pulse * .9, palette[0], palette[1], fade, width);
+      swordWave(g, { x: x + dx * 6 * size, y: y + dy * 6 * size }, dx, dy, size * pulse, palette[0], palette[1], .85, width);
+      if (weapon === 'holy-spear') cross(g, x - dx * 30 * size, y - 16 * size, 4 * size, colors.gold, .6);
+      if (weapon === 'axe') for (let spark = 0; spark < 3; spark++) diamond(g, x - dx * (24 + spark * 13) * size + (spark - 1) * 7 * size,
+        y - dy * (24 + spark * 13) * size + Math.sin(shot.progress * 20 + spark) * 6 * size, 2.2 * size, colors.gold, .7 - spark * .18);
+    } else if (weapon === 'arrow' || weapon === 'volley') {
+      const color = weapon === 'volley' ? colors.blue : colors.gold;
+      trail(g, { x, y }, dx, dy, Math.min(travelled, 90 * size), color, .8, 5 * size);
+      trail(g, { x, y }, dx, dy, Math.min(travelled, 60 * size), 0xffffff, .55, 1.5 * size);
+      glow(g, x + dx * 26 * size, y + dy * 26 * size, 14 * size, color, .65);
+      arrow(g, shot.point, dx, dy, size, color, .9);
+      if (weapon === 'volley') for (const side of [-1, 1]) {
+        const offset = { x: x - dx * 12 * size - dy * side * 17 * size, y: y - dy * 12 * size + dx * side * 17 * size };
+        trail(g, offset, dx, dy, Math.min(travelled, 55 * size), colors.blue, .4, 2 * size);
+        arrow(g, offset, dx, dy, size * .5, colors.blue, .7);
+      }
     } else if (weapon === 'holy-light') {
-      cross(g, x - direction * 23 * size, y, 6 * size, colors.gold, .75);
-      diamond(g, x, y - 18 * size, 3 * size, colors.green, .7);
+      // A ray of light that lingers behind the glyph, with a small cross and healing motes.
+      trail(g, { x, y }, dx, dy, Math.min(travelled, 120 * size), colors.gold, .7, 10 * size);
+      trail(g, { x, y }, dx, dy, Math.min(travelled, 90 * size), 0xfffbe6, .7, 2.5 * size);
+      glow(g, x, y, 26 * size, colors.gold, .55);
+      cross(g, x - dx * 26 * size, y - dy * 26 * size - 4 * size, 6 * size, colors.gold, .8);
+      for (let mote = 0; mote < 3; mote++) diamond(g, x - dx * (24 + mote * 14) * size, y - dy * (24 + mote * 14) * size - Math.sin(shot.progress * 12 + mote * 2) * 10 * size,
+        2.5 * size, colors.green, .7 - mote * .18);
     } else {
-      const phase = shot.progress * Math.PI * 5;
-      for (const side of [-1, 1]) diamond(g, x + Math.cos(phase) * 19 * size * side, y + Math.sin(phase) * 19 * size * side,
-        3 * size, side < 0 ? colors.blue : colors.purple, .75);
-      stroke(g, colors.purple, .4, 2, { x: x - direction * 39 * size, y: y - 3 }, { x: x - direction * 15 * size, y: y - 3 });
+      // Arcane bolt: a glowing orb with two orbiting runes and a sparkling tail.
+      const phase = shot.progress * Math.PI * 6;
+      trail(g, { x, y }, dx, dy, Math.min(travelled, 80 * size), colors.purple, .5, 6 * size);
+      glow(g, x, y, 28 * size, colors.purple, .6);
+      glow(g, x, y, 12 * size, colors.blue, .55);
+      for (const side of [-1, 1]) diamond(g, x + Math.cos(phase) * 21 * size * side, y + Math.sin(phase) * 13 * size * side,
+        3.5 * size, side < 0 ? colors.blue : colors.purple, .85);
+      for (let spark = 0; spark < 4; spark++) {
+        const back = (20 + spark * 12) * size;
+        g.fillStyle(spark % 2 ? colors.blue : 0xf2e8ff, .7 - spark * .15).fillRect(x - dx * back + Math.sin(phase + spark) * 6, y - dy * back + Math.cos(phase * 1.3 + spark) * 6, 3, 3);
+      }
     }
   }
 
   drawSkills(g: Graphics, clock: number, reducedMotion: boolean): void {
+    this.strikes = this.strikes.filter(strike => {
+      const age = clock - strike.at, lifetime = STRIKE_LIFETIME[strike.kind];
+      if (age < 0 || age >= lifetime) return false;
+      if (strike.kind === 'finisher') this.drawFinisher(g, strike, age / lifetime, reducedMotion);
+      else this.drawImpact(g, strike, age / lifetime, reducedMotion);
+      return true;
+    });
     this.bursts = this.bursts.filter(skill => {
       const age = clock - skill.at;
       if (age < 0 || age >= SKILL_LIFETIME) return false;
@@ -234,6 +309,64 @@ export class HeroAttackEffects {
           stroke(g, colors.blue, alpha * .6, 1.5, { x: px, y: py }, { x: x + Math.cos(angle) * spread * .6, y: y + Math.sin(angle) * spread * .6 });
         }
     }
+  }
+
+  /** Each weapon lands with its own mark: a cut, a pierce, a holy flare or an arcane burst. */
+  private drawImpact(g: Graphics, strike: HeroStrikeVisual, progress: number, reduced: boolean): void {
+    const weapon = weaponByHero[strike.heroId] ?? 'arcane', { x, y, direction } = strike;
+    const fade = (1 - progress) ** 1.3, grow = reduced ? .6 : Math.sin(Math.min(1, progress * 1.6) * Math.PI / 2);
+    if (weapon === 'sword' || weapon === 'blade' || weapon === 'axe') {
+      const color = weapon === 'blade' ? colors.blue : weapon === 'axe' ? colors.gold : colors.silver;
+      const reach = (16 + grow * 22) * (weapon === 'axe' ? 1.3 : 1);
+      stroke(g, color, fade * .9, weapon === 'axe' ? 5 : 3.5, { x: x - direction * reach, y: y - reach * .8 }, { x: x + direction * reach, y: y + reach * .8 });
+      stroke(g, 0xffffff, fade, 1.5, { x: x - direction * reach * .8, y: y - reach * .65 }, { x: x + direction * reach * .8, y: y + reach * .65 });
+    } else if (weapon === 'spear' || weapon === 'holy-spear' || weapon === 'arrow' || weapon === 'volley') {
+      const color = weapon === 'holy-spear' || weapon === 'arrow' ? colors.gold : weapon === 'volley' ? colors.blue : colors.silver;
+      for (let ray = -2; ray <= 2; ray++) {
+        const angle = ray * .32, len = (10 + grow * (ray ? 18 : 30));
+        stroke(g, color, fade * (ray ? .6 : .95), ray ? 1.5 : 3, { x: x + direction * 4, y }, { x: x + direction * Math.cos(angle) * len, y: y + Math.sin(angle) * len });
+      }
+      if (weapon === 'holy-spear') cross(g, x, y, 6 + grow * 6, colors.gold, fade * .7);
+    } else if (weapon === 'holy-light') {
+      glow(g, x, y, 10 + grow * 22, colors.gold, fade * .7);
+      cross(g, x, y, 7 + grow * 9, 0xfffbe6, fade);
+    } else {
+      g.lineStyle(2, colors.purple, fade * .9).strokeCircle(x, y, 8 + grow * 22);
+      g.lineStyle(1.5, colors.blue, fade * .7).strokeCircle(x, y, 4 + grow * 13);
+      for (let ray = 0; ray < 6; ray++) {
+        const angle = ray * Math.PI / 3 + progress;
+        diamond(g, x + Math.cos(angle) * (10 + grow * 24), y + Math.sin(angle) * (10 + grow * 24), 2.5, ray % 2 ? colors.blue : colors.purple, fade);
+      }
+    }
+    if (!reduced) g.fillStyle(0xffffff, Math.max(0, 1 - progress * 4) * .9).fillRect(x - 3, y - 3, 6, 6);
+  }
+
+  /** The closing melee cut: two crossing slashes drawn on, a white flash and a ring of sparks. */
+  private drawFinisher(g: Graphics, strike: HeroStrikeVisual, progress: number, reduced: boolean): void {
+    const weapon = weaponByHero[strike.heroId] ?? 'sword', { x, y, direction } = strike;
+    const color = weapon === 'blade' ? colors.blue : weapon === 'axe' || weapon === 'holy-spear' ? colors.gold : colors.silver;
+    const fade = (1 - progress) ** 1.2, size = weapon === 'axe' ? 1.25 : 1;
+    const draw = reduced ? 1 : Math.min(1, progress * 3.2);
+    const slashes = weapon === 'spear' || weapon === 'holy-spear'
+      ? [[-1, -.15, 1, .15], [-.8, .35, .8, -.35]] : [[-1, -1, 1, 1], [-1, 1, 1, -1]];
+    slashes.forEach(([ax, ay, bx, by], index) => {
+      const local = reduced ? 1 : clamp((draw - index * .3) / .7, 0, 1);
+      if (local <= 0) return;
+      const r = 62 * size;
+      const a = { x: x + direction * ax * r, y: y + ay * r * .75 }, end = { x: x + direction * bx * r, y: y + by * r * .75 };
+      const b = { x: a.x + (end.x - a.x) * local, y: a.y + (end.y - a.y) * local };
+      stroke(g, color, fade * .35, 14 * size, a, b);
+      stroke(g, color, fade * .9, 6 * size, a, b);
+      stroke(g, 0xffffff, fade, 2 * size, a, b);
+    });
+    if (reduced) return;
+    const flash = Math.max(0, 1 - progress * 3);
+    glow(g, x, y, 46 * size * (1 + progress), 0xffffff, flash * .6);
+    for (let spark = 0; spark < 10; spark++) {
+      const angle = spark * Math.PI / 5 + .2, travel = 18 + progress * (60 + (spark % 3) * 18);
+      diamond(g, x + Math.cos(angle) * travel, y + Math.sin(angle) * travel + progress * progress * 20, 3, spark % 2 ? color : 0xfff1cf, fade);
+    }
+    if (weapon === 'holy-spear') cross(g, x, y - 70 * progress, 12, colors.gold, fade * .8);
   }
 
   private shield(g: Graphics, x: number, y: number, radius: number, direction: number, color: number, alpha: number): void {

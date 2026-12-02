@@ -8924,6 +8924,7 @@ function createActorState(heroId, x) {
 // src/game/engine.ts
 var PLAYER_X = 640;
 var PLAYER_SPEED = 160;
+var LEAP_SPEED_BONUS = 3;
 var PLAYER_BOUNDS = { min: 240, max: WORLD_WIDTH - 240 };
 var BOSS_SLAM_RANGE = 300;
 var JAM_MS = 300;
@@ -9394,7 +9395,8 @@ var GameEngine = class {
     const direction = this.movement || approach;
     if (!direction) return;
     const knightAdvance = this.heroId === "knight" && this.clock < this.heroGuardUntil && facingTarget && direction === Math.sign(facingTarget.x - this.playerX) ? 0.25 : 0;
-    const speed = PLAYER_SPEED * (1 + this.momentum * 0.03 + (this.clock < this.dashUntil ? 0.4 : 0) + knightAdvance);
+    const leap = approach && this.queuedLetters.some((letter) => letter.final) ? LEAP_SPEED_BONUS : 0;
+    const speed = PLAYER_SPEED * (1 + this.momentum * 0.03 + (this.clock < this.dashUntil ? 0.4 : 0) + knightAdvance + leap);
     let next = Math.max(PLAYER_BOUNDS.min, Math.min(
       PLAYER_BOUNDS.max,
       this.playerX + direction * speed * delta / 1e3
@@ -9478,9 +9480,13 @@ var GameEngine = class {
     const final = possibilities.includes(next);
     if (melee) {
       this.combatPaused = false;
+      if (!final) {
+        this.launchLetter(target, { index, glyph: key, final });
+        return;
+      }
       this.queuedChallengeId = target.challenge.id;
-      if (!target.challenge.credited.has(index) || final) this.queuedLetters.push({ index, glyph: key, final });
-      if (!this.movement && this.queuedLetters.length) this.approachTargetId = target.id;
+      this.queuedLetters.push({ index, glyph: key, final });
+      if (!this.movement) this.approachTargetId = target.id;
       this.releaseMeleeLetter();
       return;
     }
@@ -9553,7 +9559,8 @@ var GameEngine = class {
       duration,
       effective,
       firedAt: this.clock,
-      impactAt: this.clock + duration
+      impactAt: this.clock + duration,
+      ...final && getHeroCombat(this.heroId).class === "melee" ? { finisher: true } : {}
     });
     if (effective && target.kind !== "barrel") this.chargeHeroSkill(target);
     if (final) {
@@ -9801,7 +9808,8 @@ var GameEngine = class {
         range: combat.range,
         inRange: !!combatTarget && this.inAttackRange(combatTarget),
         approaching: !this.combatPaused && !this.movement && !!combatTarget && this.approachTargetId === combatTarget.id && this.queuedLetters.length > 0 && !this.inAttackRange(combatTarget),
-        queued: this.queuedLetters.length
+        queued: this.queuedLetters.length,
+        leaping: !this.combatPaused && !this.movement && !!combatTarget && this.approachTargetId === combatTarget.id && this.queuedLetters.some((letter) => letter.final) && !this.inAttackRange(combatTarget)
       },
       kills: this.kills,
       words: this.words,

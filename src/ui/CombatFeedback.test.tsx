@@ -68,11 +68,13 @@ describe('combat feedback', () => {
   it('explains queued attacks and how to resume after retreating in both languages', () => {
     language('vi');
     const approaching = renderToStaticMarkup(<LanguageProvider><CombatStatus combat={melee} hasTarget active /></LanguageProvider>);
-    expect(approaching).toContain('Đang áp sát · 3 chữ chờ');
+    expect(approaching).toContain('Nhảy vào kết liễu');
     language('en');
     const retreating = renderToStaticMarkup(<LanguageProvider><CombatStatus combat={{ ...melee, approaching: false }} hasTarget active /></LanguageProvider>);
-    expect(retreating).toContain('Type again to approach · Queued: 3');
-    expect(retreating).not.toContain('Đang áp sát');
+    expect(retreating).toContain('Type again to leap in for the finish');
+    expect(retreating).not.toContain('Nhảy vào');
+    const idle = renderToStaticMarkup(<LanguageProvider><CombatStatus combat={{ ...melee, approaching: false, queued: 0 }} hasTarget active /></LanguageProvider>);
+    expect(idle).toContain('Type to throw sword waves');
   });
 
   it('keeps contextual combat text out of ranged, idle, paused and targetless states', () => {
@@ -95,7 +97,7 @@ describe('combat feedback', () => {
     const oneHit = renderToStaticMarkup(<LanguageProvider><HeroPicker value="knight" onChange={() => {}} maxHp={1} /></LanguageProvider>);
     expect(oneHit.match(/class="heart-slot"/g)).toHaveLength(1);
     const help = renderToStaticMarkup(<LanguageProvider><GameHelp /></LanguageProvider>);
-    expect(help).toContain('queued letters only attack within reach');
+    expect(help).toContain('the last letter makes the hero leap in for a finishing cut');
     expect(help).toContain('Bosses block your path');
     expect(help).toContain('Below 30% health');
     expect(help).not.toContain('Below 30 HP');

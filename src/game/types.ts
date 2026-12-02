@@ -68,7 +68,7 @@ export interface PartyPlayer extends PartyMember { x: number; hp: number; maxHp?
 export interface Snapshot {
   phase: Phase; hp: number; playerX: number; score: number; combo: number; bestCombo: number;
   maxHp?: number;
-  combat?: { class: 'melee' | 'ranged'; range: number; inRange: boolean; approaching: boolean; queued: number };
+  combat?: { class: 'melee' | 'ranged'; range: number; inRange: boolean; approaching: boolean; queued: number; leaping?: boolean };
   kills: number; words: number; elapsed: number; input: string; locked: boolean;
   jamRemaining: number; countdown: number; enemyCount: number;
   target: null | {
@@ -93,6 +93,8 @@ export interface GameEvent {
   shotId?: number; challengeId?: number; firedAt?: number; impactAt?: number; item?: ItemKind;
   enemyKind?: EnemyKind; bossPhase?: number; targetX?: number; sourceX?: number;
   hit?: boolean; damage?: number; radius?: number;
+  /** A melee hero's closing strike on the last letter of a word. */
+  finisher?: boolean;
   attackKind?: AttackKind; laneFrom?: number; laneTo?: number; role?: EnemyRole; formationId?: number;
   worldObjectId?: number; worldKind?: WorldObjectKind; state?: WorldObject['state'];
   playerId?: string;

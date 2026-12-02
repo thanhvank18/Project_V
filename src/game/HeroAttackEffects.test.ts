@@ -15,6 +15,7 @@ class GraphicsCollector {
   fillTriangle(...coordinates: number[]): this { return this.collect('triangle', coordinates, this.fill); }
   lineBetween(...coordinates: number[]): this { return this.collect('line', coordinates, this.stroke); }
   strokeCircle(...coordinates: number[]): this { return this.collect('circle', coordinates.slice(0, 3), this.stroke); }
+  fillCircle(...coordinates: number[]): this { return this.collect('fill-circle', coordinates.slice(0, 3), this.fill); }
   strokeEllipse(...coordinates: number[]): this { return this.collect('ellipse', coordinates.slice(0, 4), this.stroke); }
   private collect(shape: string, coordinates: number[], style: { color: number; alpha: number }): this {
     this.draws.push({ shape, coordinates, ...style }); return this;
@@ -34,11 +35,24 @@ describe('hero weapon and skill presentation', () => {
       expect(g.draws.length, hero).toBeGreaterThan(0);
       expect(g.draws.every(draw => draw.coordinates.every(Number.isFinite)), hero).toBe(true);
       // Ornaments remain local to the letter; they never draw a beam across its whole path.
-      expect(g.draws.every(draw => draw.coordinates.every((coordinate, index) => draw.shape === 'rect' && index >= 2
+      expect(g.draws.every(draw => draw.coordinates.every((coordinate, index) => (draw.shape === 'rect' && index >= 2) || (draw.shape === 'fill-circle' && index === 2)
         ? coordinate >= 0 && coordinate < 90 : Math.abs(coordinate - (index % 2 ? 405 : 500)) < 90)), hero).toBe(true);
       signatures.add(JSON.stringify(g.draws));
     }
     expect(signatures.size).toBe(heroes.length);
+  });
+
+  it.each(heroes)('lands %s letters and finishers with bounded, finite marks that expire', heroId => {
+    const effects = new HeroAttackEffects();
+    for (const kind of ['impact', 'finisher'] as const) {
+      const g = new GraphicsCollector();
+      effects.emitStrike({ heroId, x: 500, y: 420, at: 1000, direction: -1, kind });
+      effects.drawSkills(graphics(g), 1080, false);
+      expect(g.draws.length, kind).toBeGreaterThan(0);
+      expect(g.draws.every(draw => draw.coordinates.every(Number.isFinite)), kind).toBe(true);
+      g.clear(); effects.drawSkills(graphics(g), 2000, false);
+      expect(effects.activeStrikeCount).toBe(0);
+    }
   });
 
   it.each(heroes)('keeps %s activation frozen while the simulation clock is unchanged', heroId => {

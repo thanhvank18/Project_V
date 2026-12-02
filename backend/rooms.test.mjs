@@ -118,26 +118,32 @@ describe('authoritative PIN rooms', () => {
     for (const enemy of engine.enemies) { enemy.speed = 0; enemy.nextAttackAt = 1e9; }
     const hostTarget = engine.enemies.find(enemy => enemy.id === engine.snapshotFor(host.session.id).target.id);
     const guestTarget = engine.enemies.find(enemy => enemy.id === engine.snapshotFor(guest.session.id).target.id);
-    hostTarget.x = engine.snapshotFor(host.session.id).playerX - 600;
+    hostTarget.x = engine.snapshotFor(host.session.id).playerX + 700;
     guestTarget.x = engine.snapshotFor(guest.session.id).playerX + 600;
     const send = (client, seq, command) => hub.receive(client.session, { type: 'command', seq, command });
+    // Every letter but the last flies as a sword wave; the last one makes the hero leap in.
+    const typed = new Map();
     for (const [client, target] of [[host, hostTarget], [guest, guestTarget]]) {
-      send(client, 0, { kind: 'type', key: target.challenge.word.answer[0] });
-      send(client, 1, { kind: 'type', key: target.challenge.word.answer[1] });
+      const answer = target.challenge.word.answer;
+      for (let index = 0; index < answer.length; index++) send(client, index, { kind: 'type', key: answer[index] });
+      typed.set(client, answer.length);
     }
-    for (let tick = 0; tick < 120; tick++) advance(10);
+    for (let tick = 0; tick < 20; tick++) advance(10);
+    send(host, typed.get(host), { kind: 'move', direction: 0 });
+    typed.set(host, typed.get(host) + 1);
     const afterWatchdog = engine.snapshotFor(host.session.id).playerX;
-    for (let tick = 0; tick < 40; tick++) advance(10);
-    expect(engine.snapshotFor(host.session.id).playerX).toBeLessThan(afterWatchdog);
+    for (let tick = 0; tick < 10; tick++) advance(10);
+    expect(engine.snapshotFor(host.session.id).playerX).toBeGreaterThan(afterWatchdog);
 
-    send(host, 2, { kind: 'move', direction: 0 });
-    send(host, 3, { kind: 'cancel-approach' });
+    let seq = typed.get(host);
+    send(host, seq++, { kind: 'move', direction: 0 });
+    send(host, seq++, { kind: 'cancel-approach' });
     const stopped = engine.snapshotFor(host.session.id);
     const guestX = engine.snapshotFor(guest.session.id).playerX;
     for (let tick = 0; tick < 40; tick++) advance(10);
     expect(engine.snapshotFor(host.session.id)).toMatchObject({ playerX: stopped.playerX, input: stopped.input, phase: 'playing' });
     expect(engine.snapshotFor(guest.session.id).playerX).toBeGreaterThan(guestX);
-    expect(stopped.input).toBe(hostTarget.challenge.word.answer.slice(0, 2));
+    expect(stopped.input).toBe(hostTarget.challenge.word.answer);
 
     const packetCursor = host.messages.length;
     hostTarget.x = stopped.playerX - 60;
@@ -145,7 +151,7 @@ describe('authoritative PIN rooms', () => {
     const pausedShots = host.messages.slice(packetCursor).flatMap(message => message.events ?? [])
       .filter(event => event.type === 'shot' && event.playerId === host.session.id);
     expect(pausedShots).toHaveLength(0);
-    send(host, 4, { kind: 'type', key: hostTarget.challenge.word.answer[2] });
+    send(host, seq++, { kind: 'type', key: 'x' });
     for (let tick = 0; tick < 40; tick++) advance(10);
     expect(host.messages.slice(packetCursor).flatMap(message => message.events ?? [])
       .some(event => event.type === 'shot' && event.playerId === host.session.id)).toBe(true);
