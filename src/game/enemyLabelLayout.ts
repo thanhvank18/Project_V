@@ -71,18 +71,21 @@ function floatingLabels(requests: readonly EnemyLabelRequest[], bossHud: boolean
     Math.abs(other.x - x) < (other.width + width) / 2 + GAP / 2 && Math.abs(other.y - y) < LABEL_HEIGHT)
     || avoid.some(box => Math.abs(box.x - x) < (box.width + width) / 2 && Math.abs(box.y - y) < (box.height + LABEL_HEIGHT) / 2);
   for (const request of ordered) {
-    const x = Math.max(EDGE + request.width / 2, Math.min(WIDTH - EDGE - request.width / 2, request.desiredX));
-    let y = Math.max(top, Math.min(BOTTOM, request.desiredY ?? BOTTOM));
-    // Try upward first (labels belong above heads), then downward, a bounded number of steps.
-    let chosen = y;
-    for (let step = 0; step <= 16 && overlaps(x, chosen, request.width); step++) {
-      const up = y - (step + 1) * LABEL_HEIGHT * .5, down = y + (step + 1) * LABEL_HEIGHT * .5;
-      if (up >= top && !overlaps(x, up, request.width)) { chosen = up; break; }
-      if (down <= BOTTOM && !overlaps(x, down, request.width)) { chosen = down; break; }
-      chosen = up >= top ? up : down;
+    const clampX = (x: number) => Math.max(EDGE + request.width / 2, Math.min(WIDTH - EDGE - request.width / 2, x));
+    const x0 = clampX(request.desiredX), y0 = Math.max(top, Math.min(BOTTOM, request.desiredY ?? BOTTOM));
+    // Nearest free spot: above the owner first, then below, then one or two label widths sideways.
+    let spot: { x: number; y: number } | null = null;
+    search: for (const column of [0, 1, -1, 2, -2, 3, -3]) {
+      const x = clampX(x0 + column * (request.width + GAP));
+      for (let step = 0; step <= 8; step++) {
+        for (const y of step ? [y0 - step * LABEL_HEIGHT / 2, y0 + step * LABEL_HEIGHT / 2] : [y0]) {
+          if (y < top || y > BOTTOM || overlaps(x, y, request.width)) continue;
+          spot = { x, y }; break search;
+        }
+      }
     }
-    y = chosen;
-    placed.push({ id: request.id, x, y, width: request.width });
+    spot ??= { x: x0, y: y0 };
+    placed.push({ id: request.id, x: spot.x, y: spot.y, width: request.width });
   }
   return placed.map(({ id, x, y }) => ({ id, x, y }));
 }

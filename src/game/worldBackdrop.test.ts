@@ -78,20 +78,20 @@ describe('cached world scenery', () => {
       expect(surface.offsetX).toBe(-index * VIEW_WIDTH);
       expect(surface.renders).toBe(1);
     }
-    expect(root.list.slice(0, 5)).toEqual(h.surfaces);
-    expect(root.list.slice(5)).toEqual(h.labels);
-    expect(registered).toHaveLength(4);
+    expect(root.list.slice(0, h.surfaces.length)).toEqual(h.surfaces);
+    expect(root.list.slice(h.surfaces.length)).toEqual(h.labels);
+    expect(registered).toHaveLength(5);
     registered[0].setText('PARK');
     expect(h.labels[0].text).toBe('PARK');
     for (let frame = 0; frame < 60; frame++) h.events.emit('prerender');
-    expect(h.surfaces.map(surface => surface.renders)).toEqual([1, 1, 1, 1, 1]);
+    expect(h.surfaces.every(surface => surface.renders === 1)).toBe(true);
   });
 
   it('culls transformed chunks as their parent scrolls and reveals them again when returning', () => {
     const h = harness(), root = createWorldBackdrop(h.scene) as unknown as Node;
     root.x = -2700;
     h.events.emit('prerender');
-    expect(h.surfaces.map(surface => surface.visible)).toEqual([false, false, true, true, false]);
+    expect(h.surfaces.map(surface => surface.visible)).toEqual([false, false, true, true, false, false]);
     root.y = 1100;
     h.events.emit('prerender');
     expect(h.surfaces.every(surface => !surface.visible)).toBe(true);
@@ -99,19 +99,20 @@ describe('cached world scenery', () => {
     h.events.emit('prerender');
     expect(h.surfaces[0].visible).toBe(true);
     expect(h.surfaces[4].visible).toBe(false);
+    expect(h.surfaces[5].visible).toBe(false);
   });
 
   it('rebuilds lost pixels on WebGL restoration and releases source and callbacks on teardown', () => {
     const h = harness(), root = createWorldBackdrop(h.scene);
     h.renderer.emit('restorewebgl');
-    expect(h.surfaces.map(surface => surface.renders)).toEqual([2, 2, 2, 2, 2]);
+    expect(h.surfaces.every(surface => surface.renders === 2)).toBe(true);
     root.destroy();
     expect(h.graphics.destroyed).toBe(true);
     expect(h.surfaces.every(surface => surface.destroyed)).toBe(true);
     expect(h.events.listeners.get('prerender')?.size).toBe(0);
     expect(h.renderer.listeners.get('restorewebgl')?.size).toBe(0);
     h.renderer.emit('restorewebgl');
-    expect(h.surfaces.map(surface => surface.renders)).toEqual([2, 2, 2, 2, 2]);
+    expect(h.surfaces.every(surface => surface.renders === 2)).toBe(true);
   });
 });
 

@@ -161,7 +161,13 @@ export class TacticalWorldEffects {
     } else if (t.kind === 'ranged') {
       const y = GROUND - 50, sourceY = (t.y ?? GROUND) - 50;
       g.lineStyle(1.5, 0xdcb3f0, .25 + p * .35).lineBetween(t.x, sourceY, t.targetX, y);
-      g.lineStyle(2, 0xe5c0f5, .75).strokeEllipse(t.targetX, GROUND + 7, 60, 18, 20);
+      if (t.radius > 80) {
+        // Boss soul burst: the whole locked circle fills as it charges.
+        const width = t.radius * 2, height = t.radius * 2 * FLATTEN;
+        g.fillStyle(0x9a6fe0, .1 + p * .16).fillEllipse(t.targetX, GROUND + 6, width, height);
+        g.lineStyle(p > .8 ? 3 : 2, 0xcfb0ff, .7 + p * .25).strokeEllipse(t.targetX, GROUND + 6, width, height, 32);
+        g.lineStyle(1.5, 0xf1e4ff, .75).strokeEllipse(t.targetX, GROUND + 6, width * (reduced ? .5 : 1 - p * .8), height * (reduced ? .5 : 1 - p * .8), 24);
+      } else g.lineStyle(2, 0xe5c0f5, .75).strokeEllipse(t.targetX, GROUND + 7, 60, 18, 20);
       // A locked aim marker remains legible in reduced motion, without tracking the player.
       f.lineStyle(2, 0xf0b9e3, .7).lineBetween(t.targetX - 10, y - 10, t.targetX + 10, y + 10);
       f.lineBetween(t.targetX - 10, y + 10, t.targetX + 10, y - 10);

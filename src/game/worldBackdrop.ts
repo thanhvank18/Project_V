@@ -29,6 +29,8 @@ const PALETTES: Palette[] = [
   { base: [0x6b4f39, 0x765840, 0x624834], far: 0x244b5e, farTrim: 0x6f8f92, window: 0xa8d4dc },
   // Factory yard: concrete slabs, brick wall.
   { base: [0x4f4e57, 0x58565f, 0x48474f], far: 0x3e2f33, farTrim: 0x7a6a6a, window: 0xf0a65a },
+  // Old cemetery: dark moss and earth, a crumbling wall lit by grave candles.
+  { base: [0x2e3a32, 0x34413a, 0x2a332d], far: 0x26252e, farTrim: 0x5d5a78, window: 0xb9a0ff },
 ];
 const districtIndexAt = (x: number): number => Math.max(0, Math.min(DISTRICTS.length - 1, Math.floor(x / VIEW_WIDTH)));
 
@@ -107,15 +109,30 @@ export function createWorldBackdrop(scene: Phaser.Scene, language: Language = 'v
   }
 
   // Factory yard: slab joints, cracks, oil stains and hazard-striped loading lanes.
-  for (let x = 5120; x < WORLD_WIDTH; x += 160) rect(x, FAR_WALL, 3, NEAR_VERGE - FAR_WALL, 0x3c3b43);
+  for (let x = 5120; x < 6400; x += 160) rect(x, FAR_WALL, 3, NEAR_VERGE - FAR_WALL, 0x3c3b43);
   for (let y = FAR_WALL; y < NEAR_VERGE; y += 96) rect(5120, y, 1280, 3, 0x3c3b43);
   for (let i = 0; i < 14; i++) {
     const x = 5180 + hash(i, 5) * 1160, y = FAR_WALL + 40 + hash(5, i) * (NEAR_VERGE - FAR_WALL - 80);
     for (let j = 0; j < 6; j++) line(x + j * 9, y + Math.sin(i + j) * 6, x + (j + 1) * 9, y + Math.sin(i + j + 1) * 6, 0x2f2e35, 2);
   }
   for (const [x, y] of [[5400, 300], [5980, 800], [6250, 420]]) g.fillStyle(0x24252a, .7).fillEllipse(x, y, 80, 32);
-  for (const lane of [MAIN_ROW - 120, MAIN_ROW + 120]) for (let x = 5120; x < WORLD_WIDTH; x += 40) {
+  for (const lane of [MAIN_ROW - 120, MAIN_ROW + 120]) for (let x = 5120; x < 6400; x += 40) {
     rect(x, lane, 20, 10, 0xd8b04a, .85); rect(x + 20, lane, 20, 10, 0x2a2a2a, .85);
+  }
+
+  // Old cemetery: a flagstone path, grave plots in rows and a ritual circle where the Lich waits.
+  for (let x = 6400; x < WORLD_WIDTH; x += 30) {
+    rect(x, MAIN_ROW - 40, 26, 34, hash(x, 4) > .5 ? 0x5a5866 : 0x4e4c5a);
+    rect(x + 4, MAIN_ROW + 2, 22, 30, hash(4, x) > .5 ? 0x5a5866 : 0x4e4c5a);
+  }
+  for (const row of [groundRow(300), groundRow(1080)]) for (let x = 6620; x < 7600; x += 110) {
+    rect(x, row, 46, 70, 0x3b2e26); rect(x + 4, row + 4, 38, 62, 0x46372d);
+  }
+  const ritual = { x: 7200, row: groundRow(700) };
+  for (let a = 0; a < 64; a++) {
+    const angle = a / 64 * Math.PI * 2;
+    rect(ritual.x + Math.cos(angle) * 170, ritual.row + Math.sin(angle) * 102, 5, 5, 0x8f7ad8, .55);
+    if (a % 8 === 0) rect(ritual.x + Math.cos(angle) * 120, ritual.row + Math.sin(angle) * 72, 8, 8, 0xb9a0ff, .45);
   }
 
   // 3. Far wall, seen face-on: it closes the top of the 3/4 view the way the sky used to.
@@ -140,6 +157,8 @@ export function createWorldBackdrop(scene: Phaser.Scene, language: Language = 'v
   }
   rect(0, FAR_WALL - 10, WORLD_WIDTH, 6, 0x7f8a8c, .75);
   rect(0, FAR_WALL - 4, WORLD_WIDTH, 4, 0x16212a, .6);
+  // Iron cemetery railing on top of the wall.
+  for (let x = 6400; x < WORLD_WIDTH; x += 18) { rect(x, FAR_WALL - 46, 3, 40, 0x1a1a22); rect(x, FAR_WALL - 50, 3, 4, 0x6c6880); }
   // Railing posts along the river so the water reads as a boundary, not as walkable ground.
   for (let x = 3840; x < 5120; x += 32) rect(x, FAR_WALL - 30, 4, 24, 0x6f8f92);
   rect(3840, FAR_WALL - 30, 1280, 4, 0x9ab3b3);
@@ -199,7 +218,7 @@ export function createWorldBackdrop(scene: Phaser.Scene, language: Language = 'v
   return root;
 }
 
-export type PropKind = 'tree' | 'lamp' | 'bench' | 'car' | 'crate' | 'bush' | 'barrier' | 'tank' | 'pillar' | 'hydrant' | 'rock' | 'bin';
+export type PropKind = 'tree' | 'lamp' | 'bench' | 'car' | 'crate' | 'bush' | 'barrier' | 'tank' | 'pillar' | 'hydrant' | 'rock' | 'bin' | 'grave' | 'deadtree' | 'candle';
 export interface PropPlacement { kind: PropKind; x: number; y: number; flip?: boolean }
 interface PropArt { width: number; height: number; foot: number; draw: (rect: (x: number, y: number, w: number, h: number, c: number, a?: number) => void, w: number, h: number) => void }
 
@@ -275,6 +294,20 @@ const PROP_ART: Record<PropKind, PropArt> = {
     const base = h - 6;
     rect(8, base - 20, 40, 20, 0x5d6266); rect(14, base - 26, 26, 8, 0x737a7e); rect(10, base - 6, 36, 6, 0x464b4f);
   } },
+  grave: { width: 48, height: 70, foot: 6, draw: (rect, _w, h) => {
+    const base = h - 6;
+    rect(8, base - 52, 32, 52, 0x6a6878); rect(12, base - 58, 24, 8, 0x6a6878); rect(10, base - 52, 6, 52, 0x807e90);
+    rect(20, base - 44, 8, 22, 0x3e3c4a); rect(15, base - 37, 18, 6, 0x3e3c4a); rect(6, base - 6, 36, 6, 0x4a4856);
+  } },
+  deadtree: { width: 110, height: 180, foot: 10, draw: (rect, _w, h) => {
+    const base = h - 10;
+    rect(50, base - 130, 12, 130, 0x2b2420); rect(52, base - 120, 4, 110, 0x3e342c);
+    for (const [x, y, w] of [[26, -118, 26], [62, -104, 30], [34, -150, 20], [60, -146, 24], [18, -132, 10], [88, -120, 8]] as const) rect(x, base + y, w, 6, 0x2b2420);
+  } },
+  candle: { width: 20, height: 34, foot: 4, draw: (rect, _w, h) => {
+    const base = h - 4;
+    rect(7, base - 16, 6, 16, 0xd8d0c0); rect(8, base - 24, 4, 7, 0xffd27a); rect(4, base - 28, 12, 14, 0xffd27a, .18);
+  } },
   bin: { width: 40, height: 56, foot: 6, draw: (rect, _w, h) => {
     const base = h - 6;
     rect(6, base - 42, 28, 42, 0x2f5a46); rect(4, base - 46, 32, 6, 0x3f7058); rect(16, base - 34, 8, 3, 0x1b3428);
@@ -302,6 +335,10 @@ export const PROP_LAYOUT: readonly PropPlacement[] = (() => {
   add('tank', 5560, 130); add('tank', 5700, 140); add('tank', 6260, 1310);
   for (const [x, y] of [[5300, 1000], [5340, 1030], [6050, 300], [6080, 330], [5880, 1200]]) add('crate', x, y);
   add('barrier', 5460, 460); add('barrier', 6140, 1000); add('lamp', 5260, 130); add('lamp', 6100, 1290);
+  // Old cemetery: grave rows on the plots, dead trees along the wall, candles round the ritual circle.
+  for (const y of [300, 1080]) for (let x = 6643; x < 7600; x += 110) add('grave', x, y + 110);
+  for (const [x, y] of [[6480, 120], [6900, 140], [7400, 110], [7620, 1320], [6700, 1320]]) add('deadtree', x, y, x % 2 === 0);
+  for (let i = 0; i < 6; i++) add('candle', Math.round(7200 + Math.cos(i / 6 * Math.PI * 2) * 200), Math.round(700 + Math.sin(i / 6 * Math.PI * 2) * 200));
   return props;
 })();
 

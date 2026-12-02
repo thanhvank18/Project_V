@@ -12,10 +12,11 @@ import { getHeroSkill } from './heroSkills';
 import { getHeroCombat } from './heroCombat';
 import { GameAudio, type AudioState } from './GameAudio';
 import { audioCueForEvent } from './combatAudio';
-import { BOSS_SLAM_RANGE, canTargetEnemy, WORLD_WIDTH } from './engine';
-import { GROUND_TOP, groundRow, rowDepth, WORLD_PIXEL_HEIGHT } from './worldLayout';
+import { BOSS_SLAM_RANGE, canTargetEnemy, LICH_BURST_RADIUS, WORLD_WIDTH } from './engine';
+import { DISTRICTS, GROUND_TOP, groundRow, rowDepth, VIEW_WIDTH, WORLD_PIXEL_HEIGHT } from './worldLayout';
 import { createWorldBackdrop, createWorldProps, propOccludes, type WorldProp } from './worldBackdrop';
 import { timeOfDayAt } from './dayNight';
+import { GroundDetails } from './groundDetails';
 import { preloadSky } from './RotatingSky';
 import { CHARGE_RADIUS, RANGED_RADIUS } from './tacticalRules';
 import { PART_OF_SPEECH_LABELS } from './vocabulary';
@@ -106,6 +107,8 @@ export class SurvivalScene extends Phaser.Scene {
   private world!: Phaser.GameObjects.Container;
   private props: WorldProp[] = [];
   private nightTint?: Phaser.GameObjects.Rectangle;
+  private groundDetails?: GroundDetails;
+  private night = false;
   private dizziness!: Phaser.GameObjects.Graphics;
   private shields!: Phaser.GameObjects.Graphics;
   private hazards!: Phaser.GameObjects.Graphics;
@@ -200,6 +203,7 @@ export class SurvivalScene extends Phaser.Scene {
     this.attackEffects = new AttackEffects(this, this.world);
     this.tacticalEffects = new TacticalWorldEffects(this, this.world);
     this.allies = new AlliedHeroes(this, this.world);
+    this.groundDetails = new GroundDetails(this, this.world);
     this.dizziness = this.add.graphics().setDepth(13);
     this.offscreenTarget = this.add.text(0, 382, '', { fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: '#f6d79d', stroke: '#172b36', strokeThickness: 4, resolution: 2 }).setOrigin(0.5).setDepth(21).setVisible(false);
     this.inWorld(this.add.rectangle(PLAYER_X, GROUND + 26, 2, 10, 0xf6c372, 0.8).setDepth(2));
@@ -251,6 +255,7 @@ export class SurvivalScene extends Phaser.Scene {
     const snapshot = this.engine.snapshot();
     const hour = timeOfDayAt(this.engine.clock, this.options.reducedMotion);
     this.nightTint?.setFillStyle(hour.tint, hour.alpha);
+    this.night = hour.night;
     this.gameAudio?.setPhase(snapshot.phase);
     this.notifyElapsed += dt;
     if (this.engine.clock < this.lastEngineClock || (snapshot.phase === 'playing' && before.phase === 'menu') || (snapshot.phase === 'menu' && this.lastPhase !== 'menu')) this.resetVisuals();
@@ -273,6 +278,9 @@ export class SurvivalScene extends Phaser.Scene {
     this.attackEffects.render(this.visualClock, this.options.reducedMotion);
     this.renderWorldEffects(snapshot);
     this.fadeOccludingProps();
+    if (snapshot.phase === 'playing') this.groundDetails?.track(this.engine.playerX, this.heroRow(), this.visualClock);
+    const district = Math.max(0, Math.min(DISTRICTS.length - 1, Math.floor((this.cameraX + 640) / VIEW_WIDTH)));
+    this.groundDetails?.render(this.visualClock, this.cameraX, this.cameraY, district, this.night, this.options.reducedMotion);
     this.world.sort('depth');
     const menu = snapshot.phase === 'menu';
     for (const sprite of this.decoration) {
@@ -288,6 +296,7 @@ export class SurvivalScene extends Phaser.Scene {
   }
 
   private resetVisuals(): void {
+    this.groundDetails?.reset();
     for (const view of this.enemies.values()) this.destroyEnemy(view);
     this.enemies.clear();
     for (const letter of this.letters) this.destroyLetter(letter);
@@ -586,7 +595,8 @@ export class SurvivalScene extends Phaser.Scene {
         const duration = view.attackDuration;
         const remaining = enemy.attackUntil - this.engine.clock;
         if (!this.tacticalEffects) this.drawSlamTelegraph(enemy, Phaser.Math.Clamp(1 - remaining / duration, 0, 1));
-        view.slamLabel.setText(enemy.attackKind === 'charge' ? this.text('XUNG PHONG · RA NGOÀI LÀN', 'CHARGE · LEAVE THE LANE') : this.text('ĐẬP ĐẤT · VÙNG ĐÃ KHÓA', 'SLAM · AREA LOCKED'));
+        view.slamLabel.setText(enemy.bossVariant === 'lich' ? this.text('VÒNG PHÉP · BƯỚC RA NGOÀI', 'SOUL BURST · STEP OUT')
+          : enemy.attackKind === 'charge' ? this.text('XUNG PHONG · RA NGOÀI LÀN', 'CHARGE · LEAVE THE LANE') : this.text('ĐẬP ĐẤT · VÙNG ĐÃ KHÓA', 'SLAM · AREA LOCKED'));
         view.slamLabel.setVisible(onscreen && (remaining > duration - 450 || remaining < 280))
           .setPosition(Phaser.Math.Clamp(this.screenX(enemy.attackTargetX ?? enemy.x), 160, 1120), this.screenY(groundRow(enemy.attackTargetY ?? enemy.y)) + 46);
       }
@@ -613,7 +623,10 @@ export class SurvivalScene extends Phaser.Scene {
       }
     }
     this.prepareWorldLabels(snapshot, labelRequests);
-    const included = labelRequests.sort((a, b) => Number(b.selected) - Number(a.selected) || Number(b.boss) - Number(a.boss)).slice(0, 6);
+    // Off-screen enemies would pile their labels at the screen edge; keep only the target, the Boss and two more.
+    let offscreen = 0;
+    const included = labelRequests.sort((a, b) => Number(b.selected) - Number(a.selected) || Number(b.boss) - Number(a.boss))
+      .filter(request => request.selected || request.boss || (request.desiredX > 0 && request.desiredX < 1280) || offscreen++ < 2).slice(0, 6);
     const labelIds = new Set(included.map(request => request.id));
     for (const [id, view] of this.enemies) if (!labelIds.has(id)) view.label.setVisible(false);
     const heroHeight = characterVisualHeight(this.heroCharacter), heroScreenRow = this.screenY(this.heroRow());
@@ -691,11 +704,14 @@ export class SurvivalScene extends Phaser.Scene {
       roles.push({ x: enemy.x, y: groundRow(enemy.y), role: enemy.role ?? 'melee', height: characterVisualHeight(view?.character ?? getEnemyCharacter(enemy.appearanceId, enemy.kind)), direction: enemy.x >= this.engine.playerX ? -1 : 1, formationId: enemy.formationId });
       const kind = enemy.attackKind ?? (enemy.kind === 'tank' ? 'slam' : 'melee');
       if (enemy.attackUntil <= this.engine.clock || kind === 'melee') continue;
-      telegraphs.push({ kind, x: enemy.attackStartX ?? enemy.x, targetX: enemy.attackTargetX ?? enemy.x,
-        from: enemy.attackStartX ?? enemy.x, to: enemy.attackTargetX ?? enemy.x,
-        y: groundRow(enemy.attackStartY ?? enemy.y), targetY: groundRow(enemy.attackTargetY ?? enemy.y),
-        radius: kind === 'charge' ? CHARGE_RADIUS : kind === 'ranged' ? RANGED_RADIUS : BOSS_SLAM_RANGE,
-        phase: enemy.bossPhase, progress: Phaser.Math.Clamp(1 - (enemy.attackUntil - this.engine.clock) / (view?.attackDuration ?? 1500), 0, 1) });
+      const progress = Phaser.Math.Clamp(1 - (enemy.attackUntil - this.engine.clock) / (view?.attackDuration ?? 1500), 0, 1);
+      // The Lich locks several burst centres; each gets its own ground marker.
+      const centres = enemy.attackTargets ?? [{ x: enemy.attackTargetX ?? enemy.x, y: enemy.attackTargetY ?? enemy.y }];
+      for (const centre of centres) telegraphs.push({ kind, x: enemy.attackStartX ?? enemy.x, targetX: centre.x,
+        from: enemy.attackStartX ?? enemy.x, to: centre.x,
+        y: groundRow(enemy.attackStartY ?? enemy.y), targetY: groundRow(centre.y),
+        radius: kind === 'charge' ? CHARGE_RADIUS : enemy.bossVariant === 'lich' ? LICH_BURST_RADIUS : kind === 'ranged' ? RANGED_RADIUS : BOSS_SLAM_RANGE,
+        phase: enemy.bossPhase, progress });
     }
     this.tacticalEffects?.render(this.visualClock, this.options.reducedMotion, snapshot.phase === 'menu' ? [] : this.engine.worldObjects ?? [],
       snapshot.phase === 'menu' ? [] : telegraphs, snapshot.phase === 'menu' ? [] : roles, this.cameraX, snapshot.target?.worldObjectId, groundRow, this.heroRow());
@@ -803,6 +819,7 @@ export class SurvivalScene extends Phaser.Scene {
     } else if (event.type === 'attack-impact') {
       const heroContact = characterHitPoint(event.targetX ?? this.engine.playerX, groundRow(event.targetY ?? this.playerY()), ownEvent ? this.heroCharacter : getHeroCharacter(actor?.heroId), this.heroFacing);
       this.attackEffects.record(snapshot.party || event.attackKind ? { ...event, hit: false } : event, this.visualClock, heroContact, groundRow);
+      for (const extra of event.targets?.slice(1) ?? []) this.attackEffects.record({ ...event, targetX: extra.x, targetY: extra.y, hit: false }, this.visualClock, undefined, groundRow);
       if (view) {
         view.attackImpactStart = this.visualClock;
         view.recoveryLastClock = this.visualClock;

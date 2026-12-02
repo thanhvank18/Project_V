@@ -64,3 +64,9 @@ describe('labels never cover the hero', () => {
     expect(Math.abs(placed.y - hero.y) >= (hero.height + 112) / 2).toBe(true);
   });
 });
+describe('crowded edges', () => {
+  it('never pushes a label below the dock line, however many share a spot', () => {
+    const many = Array.from({ length: 6 }, (_, id) => ({ id, width: 230, desiredX: -200, desiredY: 300, boss: false, selected: false }));
+    for (const item of layoutEnemyLabels(many, false)) expect(item.y).toBeLessThanOrEqual(460);
+  });
+});

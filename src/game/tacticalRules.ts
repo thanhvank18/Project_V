@@ -9,10 +9,10 @@ export const MOMENTUM_LIFETIME = 15_000;
 
 export function createWorldObjects(): WorldObject[] {
   return [
-    ...([[1050, 520], [2330, 900], [3610, 560], [4890, 860], [5900, 640]] as const).map(([x, y], index): WorldObject => ({ id: index + 1, kind: 'barrel', x, y, radius: BARREL_RADIUS, state: 'idle', charges: 1, progress: 0 })),
+    ...([[1050, 520], [2330, 900], [3610, 560], [4890, 860], [5900, 640], [7250, 520]] as const).map(([x, y], index): WorldObject => ({ id: index + 1, kind: 'barrel', x, y, radius: BARREL_RADIUS, state: 'idle', charges: 1, progress: 0 })),
     // Gates are fences across the full depth of the road at their x.
-    ...[1550, 3450, 5350].map((x, index): WorldObject => ({ id: index + 11, kind: 'gate', x, y: WORLD_DEPTH / 2, radius: 100, state: 'open', charges: 0, progress: 0 })),
-    ...([[2050, 760], [4200, 640]] as const).map(([x, y], index): WorldObject => ({ id: index + 21, kind: 'healing-zone', x, y, radius: 90, state: 'active', charges: 3, progress: 0 })),
+    ...[1550, 3450, 5350, 6560].map((x, index): WorldObject => ({ id: index + 11, kind: 'gate', x, y: WORLD_DEPTH / 2, radius: 100, state: 'open', charges: 0, progress: 0 })),
+    ...([[2050, 760], [4200, 640], [6950, 980]] as const).map(([x, y], index): WorldObject => ({ id: index + 21, kind: 'healing-zone', x, y, radius: 90, state: 'active', charges: 3, progress: 0 })),
   ];
 }
 

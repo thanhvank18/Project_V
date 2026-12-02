@@ -43,6 +43,10 @@ export interface Enemy {
   summons?: number; attackSequence?: number;
   attackKind?: AttackKind; attackTargetX?: number; attackStartX?: number; attackTargetY?: number; attackStartY?: number;
   attackTargetPlayerId?: string;
+  /** Boss variant; undefined is the classic Tank. */
+  bossVariant?: 'lich';
+  /** Every locked burst centre of a multi-target attack (the Lich's soul bursts). */
+  attackTargets?: { x: number; y: number }[];
   freezeUntil?: number; slowUntil?: number; slowFactor?: number;
   hp: number; maxHp: number; challenge: Challenge;
   state: 'alive' | 'resolving'; stunUntil: number; immuneUntil: number;

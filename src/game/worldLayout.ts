@@ -1,4 +1,4 @@
-export const WORLD_WIDTH = 6400;
+export const WORLD_WIDTH = 7680;
 export const VIEW_WIDTH = 1280;
 /** Ground-plane depth. Larger y is nearer the camera in the 3/4 overhead view. */
 export const WORLD_DEPTH = 1400;
@@ -22,7 +22,10 @@ export const DISTRICTS = [
   { name: 'Ga bỏ hoang', start: 2560, color: 0x8c7668 },
   { name: 'Bờ sông', start: 3840, color: 0x557e97 },
   { name: 'Khu nhà máy', start: 5120, color: 0x82778d },
+  { name: 'Nghĩa trang cổ', start: 6400, color: 0x5d5a78 },
 ] as const;
+/** The cemetery at the far end of the road is the Lich's arena. */
+export const CEMETERY_START = 6400;
 
 export function getDistrictAt(x: number): typeof DISTRICTS[number] {
   return DISTRICTS[Math.max(0, Math.min(DISTRICTS.length - 1, Math.floor(x / VIEW_WIDTH)))];

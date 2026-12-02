@@ -42,7 +42,7 @@ export function Minimap({ engine, size = 148 }: { engine: EnginePort; size?: num
       const top = point(0, 0).y, bottom = point(0, WORLD_DEPTH).y;
       for (const [index, district] of DISTRICTS.entries()) {
         const left = point(district.start, 0).x, right = point(DISTRICTS[index + 1]?.start ?? WORLD_WIDTH, 0).x;
-        context.fillStyle = hex(district.color); context.globalAlpha = .55;
+        context.fillStyle = hex(district.color); context.globalAlpha = .85;
         context.fillRect(left, top, right - left, bottom - top);
       }
       context.globalAlpha = 1;

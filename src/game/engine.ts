@@ -3,9 +3,9 @@ import type {
   Progress, RunSummary, Snapshot, Word, WordResult, WorldObject, EnemyRole, PartyMember, PartyPlayer, DamageMode,
 } from './types';
 import { answersFor, createChallenge, lootChanceFor, WORDS } from './vocabulary';
-import { cameraTarget, cameraTargetY, distance2D, distanceToSegment, VIEW_DEPTH, VIEW_WIDTH, WORLD_DEPTH, WORLD_WIDTH } from './worldLayout';
+import { cameraTarget, cameraTargetY, CEMETERY_START, distance2D, distanceToSegment, VIEW_DEPTH, VIEW_WIDTH, WORLD_DEPTH, WORLD_WIDTH } from './worldLayout';
 import { WordDeck } from './wordDeck';
-import { getEnemyCharacter, getEnemyCharacters, getHeroCharacter } from './characterCatalog';
+import { getEnemyCharacter, getEnemyCharacters, getHeroCharacter, LICH_ID } from './characterCatalog';
 import { getHeroSkill, type HeroSkillDefinition } from './heroSkills';
 import { getLearningProgress, getWordLearningLevel } from './learningProgression';
 import { BARREL_RADIUS, CHARGE_RADIUS, clipAtGate, createWorldObjects, HEAL_DWELL_MS, MAX_ENEMIES, MOMENTUM_LIFETIME, objectDistance, RANGED_RADIUS, shieldsFollowers } from './tacticalRules';
@@ -24,6 +24,9 @@ const SPAWN_DEPTH_OFFSETS = [0, -260, 220, -140, 320, -380, 120] as const;
 export const SHIELD_HALF_ANGLE = 35;
 const SHIELD_COS = Math.cos(SHIELD_HALF_ANGLE * Math.PI / 180);
 export const BOSS_SLAM_RANGE = 300;
+/** The Lich keeps its distance and marks soul bursts on the ground around the hero. */
+export const LICH_RANGE = 430;
+export const LICH_BURST_RADIUS = 110;
 export const JAM_MS = 300;
 export const STUN_MS: Record<EnemyKind, number> = { normal: 300, runner: 300, armored: 300, tank: 0 };
 export const ENEMY_SPEED: Record<EnemyKind, number> = { normal: 14, runner: 33, armored: 10, tank: 7 };
@@ -77,6 +80,9 @@ export class GameEngine implements EnginePort {
   private heroWardUntil = 0;
   private nextSpawn = 0;
   private nextBoss = 90_000;
+  /** The Lich wakes once per run, the first time the hero reaches the cemetery. */
+  private lichDone = false;
+  private nextLichAt = 0;
   private inventory: Record<ItemKind, number> = { health: 1, freeze: 1, damage: 1, shield: 1 };
   private notice = '';
   private noticeUntil = 0;
@@ -331,6 +337,7 @@ export class GameEngine implements EnginePort {
     this.lastPlayerHurt = -Infinity;
     this.nextSpawn = 6500;
     this.nextBoss = mode === 'boss' ? 180_000 : 90_000;
+    this.lichDone = mode === 'boss'; this.nextLichAt = 0;
     this.healingProgress = new Map(); this.claims.clear(); this.retiredActors.clear(); this.spawnActorSequence = 0;
     if (this.party.size) {
       [...this.party.values()].forEach((actor, index) => {
@@ -404,14 +411,30 @@ export class GameEngine implements EnginePort {
     this.checkVocabularyComplete();
   }
 
+  private inCemetery(): boolean { return this.playerX >= CEMETERY_START - 200; }
+  private announceBoss(): void {
+    const boss = this.enemies.find(enemy => enemy.kind === 'tank');
+    if (boss?.bossVariant === 'lich') this.inform('Pháp sư gọi hồn cổ thức giấc! Bước ra khỏi vòng tím và gõ từ dài để phá kết giới.', 6000);
+    else this.inform('CẢNH BÁO: Tank Bảo Hộ! Boss không khựng khi trúng chữ.', 5000);
+  }
+  /** How close a body walks before attacking; the Lich stops at range. */
+  private contactRange(enemy: Enemy): number {
+    return enemy.kind === 'tank' ? enemy.bossVariant === 'lich' ? LICH_RANGE : 180 : 92;
+  }
+
   private updateSpawning(): void {
     const boss = this.enemies.find((enemy) => enemy.kind === 'tank');
-    if (!boss && this.clock >= this.nextBoss) {
+    if (!boss && !this.lichDone && this.clock >= this.nextLichAt && this.inCemetery() && this.enemies.length <= 4) {
+      // Walking to the cemetery is opting in, so its Boss may draw long words from higher bands,
+      // like the practice Boss; it still needs nine unseen long words.
+      if (this.spawn('tank', this.countSide(-1) > this.countSide(1) ? 1 : -1)) this.announceBoss();
+      else this.nextLichAt = this.clock + 20_000;
+    } else if (!boss && this.clock >= this.nextBoss) {
       if (this.enemies.length <= 3) {
         // Survival Bosses wait for nine long words within the run's current or lower bands.
         if (this.spawn('tank', this.countSide(-1) > this.countSide(1) ? 1 : -1, undefined, false)) {
           this.nextBoss = Infinity;
-          this.inform('CẢNH BÁO: Tank Bảo Hộ! Boss không khựng khi trúng chữ.', 5000);
+          this.announceBoss();
         } else this.nextBoss = this.clock + 30_000;
       }
     }
@@ -434,7 +457,7 @@ export class GameEngine implements EnginePort {
       if (this.phase !== 'playing') return;
       if (enemy.kind === 'tank') this.updateBoss(enemy, delta);
       if (this.phase !== 'playing') return;
-      const contact = enemy.kind === 'tank' ? 180 : 92;
+      const contact = this.contactRange(enemy);
       const distance = this.distanceTo(enemy);
       const side = enemy.x >= this.playerX ? 1 : -1;
       enemy.side = side;
@@ -1010,7 +1033,7 @@ export class GameEngine implements EnginePort {
     if (this.input.length && (this.getTarget() || this.getWorldTarget())) return;
     const enemy = this.enemies.filter((entry) => this.targetAvailable(entry.id) && (!this.party.size || this.distanceTo(entry) <= 1000)
       && canTargetEnemy(this.enemies, entry, this.playerX, this.playerY)).sort((a, b) => {
-      const time = (entry: Enemy) => Math.max(0, this.distanceTo(entry) - (entry.kind === 'tank' ? 180 : 92)) / entry.speed;
+      const time = (entry: Enemy) => Math.max(0, this.distanceTo(entry) - this.contactRange(entry)) / entry.speed;
       return time(a) - time(b);
     })[0];
     const barrel = this.worldObjects.find(object => object.kind === 'barrel'
@@ -1064,8 +1087,10 @@ export class GameEngine implements EnginePort {
     const appearanceId = appearances[this.appearanceSequence[kind] % appearances.length].id;
     // Explicit placements (opening pair, formations, summons) share the actor's depth; waves rotate around it.
     const spawnY = x === undefined ? this.spawnDepth() : this.playerY;
+    const lich = kind === 'tank' && this.inCemetery();
+    if (lich) this.lichDone = true;
     const enemy: Enemy = { id: ++this.enemySequence, kind, side, x: x ?? spawnX, y: spawnY, speed,
-      appearanceId, role: role === 'shield' && kind !== 'armored' ? 'melee' : role, formationId,
+      appearanceId: lich ? LICH_ID : appearanceId, ...(lich ? { bossVariant: 'lich' as const } : {}), role: role === 'shield' && kind !== 'armored' ? 'melee' : role, formationId,
       hp, maxHp: hp, challenge: this.challenge(word), state: 'alive', stunUntil: 0, immuneUntil: 0,
       attackUntil: 0, nextAttackAt: this.clock + (kind === 'tank' ? 8000 : 0), bossPhase: 1, rage: 0 };
     this.enemies.push(enemy);
@@ -1231,7 +1256,11 @@ export class GameEngine implements EnginePort {
       this.emit({ type: 'armor-break', enemyId: enemy.id, x: enemy.x, y: enemy.y });
       if (previousPhase !== enemy.bossPhase) {
         this.emit({ type: 'boss-phase', enemyId: enemy.id, x: enemy.x, y: enemy.y });
-        this.inform(`Tank chuyển phase ${enemy.bossPhase}! Quan sát đòn đập đất.`, 3500);
+        if (enemy.bossVariant === 'lich') {
+          // Each phase raises two of the cemetery's dead beside the Lich, within the usual enemy cap.
+          for (const offset of [-140, 140]) this.spawn('normal', offset < 0 ? -1 : 1, Math.max(PLAYER_BOUNDS.min, Math.min(PLAYER_BOUNDS.max, enemy.x + offset)));
+          this.inform('Pháp sư gọi hồn gọi thêm xác sống! Vòng phép nhiều hơn.', 3500);
+        } else this.inform(`Tank chuyển phase ${enemy.bossPhase}! Quan sát đòn đập đất.`, 3500);
       }
       if (final) {
         this.finalUntil.set(enemy.id, this.clock + 16_000);
@@ -1249,6 +1278,7 @@ export class GameEngine implements EnginePort {
     if (this.phase !== 'playing') return;
     if (enemy.rage >= 100 && !enemy.attackUntil) enemy.nextAttackAt = Math.min(enemy.nextAttackAt, this.clock);
     if (this.clock < enemy.nextAttackAt) return;
+    if (enemy.bossVariant === 'lich') { this.lichAttack(enemy); return; }
     if (!enemy.attackUntil) {
       enemy.attackKind = enemy.bossPhase >= 2 && (enemy.attackSequence ?? 0) % 2 === 1 ? 'charge' : 'slam';
       enemy.attackSequence = (enemy.attackSequence ?? 0) + 1;
@@ -1298,6 +1328,46 @@ export class GameEngine implements EnginePort {
     }
   }
 
+  /**
+   * Soul bursts: one circle on the hero in phase 1, then two and three spread around them, so the
+   * answer is to keep moving in any direction while still typing.
+   */
+  private lichAttack(enemy: Enemy): void {
+    if (!enemy.attackUntil) {
+      const count = enemy.bossPhase >= 3 ? 3 : enemy.bossPhase === 2 ? 2 : 1;
+      const turn = (enemy.attackSequence ?? 0) * 1.3;
+      const targets = [{ x: this.playerX, y: this.playerY }];
+      for (let index = 1; index < count; index++) {
+        const angle = turn + index * Math.PI * 2 / count;
+        targets.push({ x: Math.max(PLAYER_BOUNDS.min, Math.min(PLAYER_BOUNDS.max, this.playerX + Math.cos(angle) * 210)),
+          y: this.clampDepth(this.playerY + Math.sin(angle) * 210, 40) });
+      }
+      enemy.attackKind = 'ranged';
+      enemy.attackSequence = (enemy.attackSequence ?? 0) + 1;
+      enemy.attackStartX = enemy.x; enemy.attackStartY = enemy.y;
+      enemy.attackTargets = targets;
+      enemy.attackTargetX = targets[0].x; enemy.attackTargetY = targets[0].y;
+      enemy.attackTargetPlayerId = this.actorId ?? undefined;
+      enemy.attackUntil = this.clock + (enemy.bossPhase === 3 ? 1150 : 1450);
+      this.emit({ type: 'attack', enemyId: enemy.id, enemyKind: enemy.kind, x: enemy.x, y: enemy.y, attackKind: 'ranged',
+        targetX: targets[0].x, targetY: targets[0].y, duration: enemy.attackUntil - this.clock, radius: LICH_BURST_RADIUS,
+        targets: targets.map(target => ({ enemyId: enemy.id, x: target.x, y: target.y })), bossPhase: enemy.bossPhase } satisfies AttackTelegraphEvent);
+      this.inform('Pháp sư gọi hồn đánh dấu mặt đất — bước ra khỏi vòng tím!', 1500);
+      return;
+    }
+    if (this.clock < enemy.attackUntil) return;
+    const targets = enemy.attackTargets ?? [{ x: enemy.attackTargetX ?? this.playerX, y: enemy.attackTargetY ?? this.playerY }];
+    const damage = enemy.state === 'alive' ? this.hurtArea(enemy.bossPhase === 3 ? 14 : 10, enemy,
+      (x, y) => targets.some(target => distance2D(x, y, target.x, target.y) <= LICH_BURST_RADIUS)) : 0;
+    this.emit({ type: 'attack-impact', enemyId: enemy.id, enemyKind: enemy.kind, attackKind: 'ranged',
+      x: enemy.attackStartX ?? enemy.x, y: enemy.attackStartY ?? enemy.y, targetX: targets[0].x, targetY: targets[0].y,
+      targets: targets.map(target => ({ enemyId: enemy.id, x: target.x, y: target.y })),
+      hit: damage > 0, damage, radius: LICH_BURST_RADIUS, bossPhase: enemy.bossPhase } satisfies AttackImpactEvent);
+    enemy.attackUntil = 0; enemy.attackTargets = undefined;
+    enemy.rage = Math.max(0, enemy.rage - 30);
+    enemy.nextAttackAt = this.clock + (enemy.bossPhase === 3 ? 4500 : 6500);
+  }
+
   private kill(enemy: Enemy): void {
     // Ignore stale or duplicate death callbacks before awarding score or rolling for loot.
     if (!this.enemies.some((entry) => entry.id === enemy.id)) return;
@@ -1317,7 +1387,7 @@ export class GameEngine implements EnginePort {
       if (this.hp > 0) this.hp = Math.min(this.playerMaxHp(), this.hp + 20);
       this.nextBoss = this.clock + 180_000;
       this.emit({ type: 'boss-defeat', enemyId: enemy.id, x: enemy.x, y: enemy.y });
-      this.inform('Tank đã bị hạ! +20 HP · +1000 điểm. Sinh tồn tiếp tục!', 6000);
+      this.inform(enemy.bossVariant === 'lich' ? 'Pháp sư gọi hồn cổ đã bị hạ! +20 HP · +1000 điểm. Sinh tồn tiếp tục!' : 'Tank đã bị hạ! +20 HP · +1000 điểm. Sinh tồn tiếp tục!', 6000);
     }
     const available = (['health', 'freeze', 'damage', 'shield'] as ItemKind[]).filter((item) => this.inventory[item] < 5);
     if (available.length && this.rand() < lootChanceFor(enemy.challenge.word)) {
