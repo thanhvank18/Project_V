@@ -1,7 +1,8 @@
 import { useLanguage, LanguagePicker } from './LanguageContext';
 import { OwnedUpgrades, UpgradePicker } from './UpgradePicker';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { BookOpen, Crosshair, Heart, Keyboard, Maximize2, Minimize2, Music2, Pause, Play, RotateCcw, Shield, SkipForward, Skull, Sparkles, Star, Trophy, Volume2, VolumeX, X, Zap } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { BookOpen, ChevronLeft, ChevronRight, Crosshair, Heart, Keyboard, Maximize2, Minimize2, Music2, Pause, Play, RotateCcw, Shield, SkipForward, Skull, Sparkles, Star, Trophy, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import { RoomClient } from '../game/RoomClient';
 import type { CustomDeck } from '../game/customDeck';
 import { getHeroCharacter } from '../game/characterCatalog';
@@ -29,6 +30,12 @@ const formatTime = (ms: number) => `${Math.floor(ms / 60000).toString().padStart
 const kindNames = { normal: 'Quái thường', runner: 'Quái nhanh', armored: 'Quái giáp', tank: 'Boss bảo hộ', barrel: 'Thùng nổ' };
 const audioStatusLabels: Record<AudioState['status'], string> = { waiting: 'Chờ phát nhạc', playing: 'Đang phát', paused: 'Tạm dừng', unavailable: 'Nhạc chưa phát được' };
 const readVolume = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : undefined;
+/** The on-screen keyboard types into a field that always holds this one space, so Backspace still fires on an empty word. */
+const TOUCH_SENTINEL = ' ';
+/** Letters typed on a phone, including a Vietnamese Telex keyboard turning w into ư or adding tone marks. */
+const touchLetters = (text: string) => text.replace(/[ưƯ]/g, 'w').replace(/[đĐ]/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+const installed = typeof matchMedia === 'function' && (matchMedia('(display-mode: standalone)').matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
+const coarsePointer = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const items: { key: ItemKind; name: string; number: number; help: string }[] = [
   { key: 'health', name: 'Hồi máu', number: 1, help: 'Hồi 25 HP' },
   { key: 'freeze', name: 'Đóng băng', number: 2, help: 'Dừng zombie 3 giây, trừ Boss' },
@@ -89,6 +96,8 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
   const [favoriteWarning, setFavoriteWarning] = useState(favoriteState.available ? '' : 'Chưa đọc được danh sách yêu thích đã lưu.');
   const pronunciation = useWordSpeech(`${snapshot.phase}:${panel ?? 'none'}`);
   const [fullscreen, setFullscreen] = useState(false);
+  const [touch, setTouch] = useState(coarsePointer);
+  const [typingFocused, setTypingFocused] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -152,7 +161,18 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
     return () => { window.removeEventListener('blur', pause); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('fullscreenchange', screen); };
   }, [engine]);
 
-  const focusInput = useCallback(() => requestAnimationFrame(() => input.current?.focus({ preventScroll: true })), []);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const query = matchMedia('(pointer: coarse)');
+    const change = () => setTouch(query.matches);
+    query.addEventListener?.('change', change);
+    return () => query.removeEventListener?.('change', change);
+  }, []);
+  // iOS only opens the on-screen keyboard when focus happens inside the tap itself, so touch focuses right away.
+  const focusInput = useCallback(() => {
+    if (touch) input.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+  }, [touch]);
   useEffect(() => {
     const beganMatch = snapshot.phase === 'playing' && (previousPhase.current === 'menu' || previousPhase.current === 'over');
     previousPhase.current = snapshot.phase;
@@ -169,7 +189,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
   useEffect(() => {
     if (snapshot.phase !== 'playing' || panel) { movementKeys.current.clear(); engine.setMovement(0); }
   }, [snapshot.phase, panel, engine]);
-  const start = (mode: 'survival' | 'boss') => { engine.setHero(settings.heroId); runtime.current?.setOptions({ ...settings, language }); setPanel(null); engine.start(mode); setSnapshot(engine.snapshot()); focusInput(); };
+  const start = (mode: 'survival' | 'boss') => { engine.setHero(settings.heroId); runtime.current?.setOptions({ ...settings, language }); setPanel(null); engine.start(mode); if (touch) flushSync(() => setSnapshot(engine.snapshot())); else setSnapshot(engine.snapshot()); focusInput(); };
   const resume = () => { engine.resume(); setSnapshot(engine.snapshot()); focusInput(); };
   const home = () => { setPanel(null); engine.toMenu(); setSnapshot(engine.snapshot()); };
   const showPanel = (value: 'help' | 'collection' | 'audio' | 'leaderboard') => { engine.pause(); setSnapshot(engine.snapshot()); setPanel(value); };
@@ -196,6 +216,8 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
       return;
     }
     if (event.nativeEvent.isComposing || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+    // On touch the field's own input event carries letters and Backspace, so the keyboard cannot type them twice.
+    if (touch && event.target === input.current && (event.key.length === 1 && !/^[1-4]$/.test(event.key) || event.key === 'Backspace' || event.key === 'Unidentified' || event.key === 'Process')) return;
     if (event.key === 'Escape') { event.preventDefault(); engine.pause(); setSnapshot(engine.snapshot()); return; }
     if (event.key === 'Enter') { event.preventDefault(); interact(); return; }
     if (event.key === 'Tab') { event.preventDefault(); engine.cycleTarget(event.shiftKey ? -1 : 1); setSnapshot(engine.snapshot()); return; }
@@ -203,6 +225,21 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
     if (/^[1-4]$/.test(event.key)) { event.preventDefault(); consume(items[Number(event.key) - 1].key); return; }
     if (/^[a-z]$/i.test(event.key) || event.key === 'Backspace') { event.preventDefault(); engine.typeKey(event.key); setSnapshot(engine.snapshot()); }
   };
+  const onTouchInput = (event: ChangeEvent<HTMLInputElement>) => {
+    const value = event.currentTarget.value;
+    const current = engine.snapshot();
+    if (panel || current.phase !== 'playing' || current.hp <= 0) return;
+    if (!value.includes(TOUCH_SENTINEL)) engine.typeKey('Backspace');
+    for (const letter of touchLetters(value)) engine.typeKey(letter);
+    setSnapshot(engine.snapshot());
+  };
+  const holdMove = (event: PointerEvent<HTMLButtonElement>, direction: -1 | 1) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    if (engine.snapshot().phase === 'playing') engine.setMovement(direction);
+  };
+  const releaseMove = () => engine.setMovement(0);
+  const cycleTarget = () => { engine.cycleTarget(1); setSnapshot(engine.snapshot()); };
   const onKeyUp = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     if (panel || engine.snapshot().phase !== 'playing') return;
@@ -218,6 +255,33 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
   const playing = snapshot.phase === 'playing' || snapshot.phase === 'countdown' || snapshot.phase === 'paused';
   const summary = snapshot.summary;
   const spectating = snapshot.hp <= 0 && teamRun && snapshot.phase === 'playing';
+  // A phone keeps the battlefield inside the part of the screen the on-screen keyboard leaves visible.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!touch || !playing) return;
+    const viewport = window.visualViewport;
+    const sync = () => {
+      root.style.setProperty('--vv-h', `${Math.round(viewport?.height ?? window.innerHeight)}px`);
+      root.style.setProperty('--vv-top', `${Math.round(viewport?.offsetTop ?? 0)}px`);
+    };
+    // Turning the phone sideways covers the battlefield with a rotate hint, so the run waits.
+    const sideways = matchMedia('(orientation: landscape) and (max-height: 500px)');
+    const turned = () => { if (sideways.matches && engine.snapshot().phase === 'playing') { engine.pause(); setSnapshot(engine.snapshot()); } };
+    root.classList.add('zvs-touch-play');
+    sync();
+    turned();
+    sideways.addEventListener?.('change', turned);
+    viewport?.addEventListener('resize', sync);
+    viewport?.addEventListener('scroll', sync);
+    window.addEventListener('resize', sync);
+    return () => {
+      viewport?.removeEventListener('resize', sync);
+      viewport?.removeEventListener('scroll', sync);
+      window.removeEventListener('resize', sync);
+      sideways.removeEventListener?.('change', turned);
+      root.classList.remove('zvs-touch-play');
+    };
+  }, [touch, playing, engine]);
   const maxHp = snapshot.maxHp ?? getHeroCombat(snapshot.hero.id).maxHp;
   const encounteredWords = useMemo(() => panel === 'collection'
     ? wordBank.filter(word => historyKeysFor(word).some(answer => seenWords.has(answer))) : [], [wordBank, seenWords, panel]);
@@ -243,7 +307,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
   const learningActions = { favorites, speakingWord: pronunciation.status.state === 'speaking' ? pronunciation.status.word : '', speechAvailable: pronunciation.available, onFavorite: toggleFavorite, onSpeak: pronunciation.speak, onStop: pronunciation.stop };
   const learningStatus = <><p className="learning-status" role="status" aria-live="polite">{pronunciation.available ? t(pronunciation.status.message) : t("Trình duyệt này chưa hỗ trợ đọc từ. Bạn vẫn có thể xem nghĩa và lưu yêu thích.")}</p>{favoriteWarning && <p className="learning-storage-warning" role="status">{t(favoriteWarning)}</p>}</>;
 
-  return <main className={`app ${settings.reducedMotion ? 'reduce-motion' : ''}`}>
+  return <main className={`app ${settings.reducedMotion ? 'reduce-motion' : ''} ${touch ? 'touch' : ''}`}>
     <header className="site-header">
       <a className="wordmark" href="#" onClick={event => { event.preventDefault(); if (playing) { engine.pause(); setSnapshot(engine.snapshot()); } else home(); }} aria-label="Zombie Vocabulary Survival">
         <span className="brand-mark"><Skull strokeWidth={1.8} /></span><span><strong>ZOMBIE</strong><span>VOCABULARY SURVIVAL</span></span>
@@ -270,7 +334,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
         <div className="learning-track" role="progressbar" aria-label={t("Tiến độ lên bậc từ vựng")} aria-valuemin={0} aria-valuemax={snapshot.learning.step} aria-valuenow={snapshot.learning.progress}><span style={{ width: `${snapshot.learning.progress / snapshot.learning.step * 100}%` }} /></div>
         <span>{snapshot.learning.nextLevelAt === null ? t("TỐI ĐA") : t("{0}/{1} từ", [snapshot.learning.progress, snapshot.learning.step])}</span>
       </div> : null}</div>
-      <div className="game-stage" ref={stage} onKeyDown={onKey} onKeyUp={onKeyUp} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { movementKeys.current.clear(); engine.setMovement(0); engine.pause(); setSnapshot(engine.snapshot()); } }}>
+      <div className="game-stage" ref={stage} onKeyDown={onKey} onKeyUp={onKeyUp} onMouseDown={touch && playing ? event => { if (!(event.target as HTMLElement).closest('input, select, textarea')) event.preventDefault(); } : undefined} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { movementKeys.current.clear(); engine.setMovement(0); engine.pause(); setSnapshot(engine.snapshot()); } }}>
         <div className="phaser-host" ref={host} aria-hidden="true" />
         {fullscreen && <button className="icon-button fullscreen-exit" onClick={() => void toggleFullscreen()} aria-label={t("Thoát toàn màn hình")} title={t("Thoát toàn màn hình")}><Minimize2 size={20} /></button>}
         {!ready && <div className="loading-state" role="status"><Skull size={42} /><strong>{(loadError && t(loadError)) || t("Đang chuẩn bị thành phố…")}</strong>{loadError && <button className="button primary" onClick={() => location.reload()}>{t("Tải lại trang")}</button>}</div>}
@@ -279,6 +343,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
             <MultiplayerLobby room={room} onJoin={pin => engine.joinRoom(pin)} onCreate={() => engine.createRoom()} onOffline={() => engine.playOffline()} />
             {customDeck || snapshot.vocabulary.remaining > 0 ? <button className="button primary start-button" disabled={!canStart} onClick={() => start('survival')}><Crosshair size={21} /> {room.status === 'lobby' && room.selfId !== room.hostId ? t("Chờ chủ phòng bắt đầu") : t("Bắt đầu sinh tồn")}</button> : <button className="button primary start-button" onClick={() => showPanel('collection')}><BookOpen size={21} />{t(" Xem từ đã gặp")}</button>}
             <div className="menu-secondary"><button className="text-button" disabled={!canStart || !snapshot.vocabulary.bossReady} title={snapshot.vocabulary.bossReady ? t("Đấu Tank với các từ dài chưa gặp") : t("Cần ít nhất 9 từ dài chưa gặp để đấu Tank")} onClick={() => start('boss')}><Shield size={17} />{t(" Tập đấu Boss")}</button><button className="text-button" onClick={() => showPanel('help')}><Keyboard size={18} />{t(" Cách chơi")}</button></div>
+            {touch && !installed && <p className="touch-tip">{t("Mẹo: trên iPhone, bấm Chia sẻ rồi “Thêm vào MH chính” để chơi toàn màn hình. Dùng bàn phím English để gõ.")}</p>}
           </div>
           <HeroPicker value={acknowledgedHero ?? settings.heroId} maxHp={customDeck?.damageMode === 'one-hit' ? 1 : undefined} taken={takenHeroes} disabled={room.status === 'connecting' || room.status === 'disconnected'} onChange={heroId => { if (room.status === 'offline') setSettings(current => ({ ...current, heroId })); else engine.setHero(heroId); }} />
         </div>}
@@ -305,14 +370,17 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
           {snapshot.boss && <div className="boss-hud"><div><Skull size={16} /><strong>{(snapshot.boss.label && t(snapshot.boss.label)) || t("BOSS BẢO HỘ")}</strong><span>PHASE {snapshot.boss.phase}</span><span>{snapshot.boss.hp}/{snapshot.boss.maxHp}</span></div><div className="boss-hp-track"><span style={{ width: `${snapshot.boss.hp / snapshot.boss.maxHp * 100}%` }} /></div><div className="rage-line"><span>{t("CUỒNG NỘ")}</span><div><i style={{ width: `${snapshot.boss.rage}%` }} /></div></div></div>}
           {!spectating && snapshot.phase === 'playing' && <UpgradePicker upgrades={snapshot.upgrades} solo={(snapshot.party?.players.length ?? 1) <= 1} onChoose={chooseUpgrade} />}
           <OwnedUpgrades upgrades={snapshot.upgrades} />
-          <div className="combat-notice" role="status" aria-live="polite">{spectating ? t("Bạn đã gục. Đang theo dõi đồng đội chiến đấu.") : snapshot.upgrades?.offer.length ? '' : snapshot.notice}</div>
+          <div className="combat-notice" role="status" aria-live="polite">{spectating ? t("Bạn đã gục. Đang theo dõi đồng đội chiến đấu.") : snapshot.upgrades?.offer.length ? '' : touch && snapshot.notice === t("Gõ trọn từ tiếng Anh. Tab để chọn mục tiêu.") ? t("Gõ trọn từ tiếng Anh. Chạm nút ngắm để đổi mục tiêu.") : snapshot.notice}</div>
           {!spectating && <p className="movement-help"><kbd>←</kbd><kbd>→</kbd><span>{t("Di chuyển")}</span></p>}
           <div className="typing-dock">
             <div className="target-heading"><span><Crosshair size={15} /> {snapshot.target ? t(snapshot.target.label || kindNames[snapshot.target.kind]) : spectating ? t("Đang theo dõi đồng đội") : t("Đang tìm mục tiêu")}</span><span>{snapshot.target ? <>{t(PART_OF_SPEECH_LABELS[snapshot.target.partOfSpeech])}{t(" · Bậc ")}{snapshot.target.learningLevel}</> : ''}{snapshot.locked && <b>{t(" · ĐÃ KHÓA")}</b>}</span></div>
             <TargetClue target={snapshot.target} />
-            <div className={`input-frame ${snapshot.jamRemaining > 0 ? 'jammed' : ''}`}>
+            <div className={`input-frame ${snapshot.jamRemaining > 0 ? 'jammed' : ''} ${touch && !typingFocused && !spectating ? 'needs-tap' : ''}`}>
               <Keyboard size={23} /><label className="sr-only" htmlFor="word-input">{t("Nhập toàn bộ từ tiếng Anh")}</label>
-              <input id="word-input" ref={input} className="typing-input" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly value={snapshot.input} placeholder={spectating ? t("Đang theo dõi đồng đội…") : t("Nhập toàn bộ từ tiếng Anh…")} aria-describedby="typing-help" disabled={snapshot.phase !== 'playing' || spectating} />
+              {touch ? <>
+                <input id="word-input" ref={input} className="typing-input touch-input" type="text" inputMode="text" enterKeyHint="go" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} value={TOUCH_SENTINEL} onChange={onTouchInput} onFocus={() => setTypingFocused(true)} onBlur={() => setTypingFocused(false)} aria-describedby="typing-help" disabled={spectating} />
+                <span className={`touch-typed ${snapshot.input ? '' : 'placeholder'}`} aria-hidden="true">{snapshot.input || (spectating ? t("Đang theo dõi đồng đội…") : typingFocused ? t("Gõ từ tiếng Anh (bàn phím English)") : t("Chạm vào đây để gõ"))}</span>
+              </> : <input id="word-input" ref={input} className="typing-input" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly value={snapshot.input} placeholder={spectating ? t("Đang theo dõi đồng đội…") : t("Nhập toàn bộ từ tiếng Anh…")} aria-describedby="typing-help" disabled={snapshot.phase !== 'playing' || spectating} />}
               <span className="input-state">{snapshot.jamRemaining > 0 ? t("KẸT ĐẠN") : snapshot.target ? `${snapshot.input.length}/${snapshot.target.length}` : '…'}</span>
               {snapshot.jamRemaining > 0 && <span className="jam-progress" style={{ width: `${snapshot.jamRemaining / 300 * 100}%` }} />}
             </div>
@@ -323,9 +391,14 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
             {items.map(item => <button key={item.key} className={`item-button ${snapshot.inventory[item.key] === 0 ? 'empty' : ''}`} title={t("{0}: {1} · Phím {2}", [t(item.name), t(item.help), item.number])} aria-label={t("{0}, còn {1}", [t(item.name), snapshot.inventory[item.key]])} disabled={snapshot.phase !== 'playing' || spectating || snapshot.inventory[item.key] === 0} onClick={() => consume(item.key)}><kbd>{item.number}</kbd><img src={`/art/items/${item.key}.png`} alt="" /><span>{snapshot.inventory[item.key]}</span></button>)}
             {(snapshot.freezeRemaining > 0 || snapshot.boostRemaining > 0) && <div className="active-effect">{snapshot.freezeRemaining > 0 ? t("Đóng băng {0}s", [(snapshot.freezeRemaining / 1000).toFixed(1)]) : t("Tăng lực {0}s", [(snapshot.boostRemaining / 1000).toFixed(1)])}</div>}
           </div>
+          {touch && !spectating && <div className="touch-controls" aria-label={t("Điều khiển cảm ứng")}>
+            <button type="button" className="touch-button touch-move" aria-label={t("Sang trái")} disabled={snapshot.phase !== 'playing'} onPointerDown={event => holdMove(event, -1)} onPointerUp={releaseMove} onPointerCancel={releaseMove} onLostPointerCapture={releaseMove} onContextMenu={event => event.preventDefault()}><ChevronLeft size={26} /></button>
+            <button type="button" className="touch-button touch-move" aria-label={t("Sang phải")} disabled={snapshot.phase !== 'playing'} onPointerDown={event => holdMove(event, 1)} onPointerUp={releaseMove} onPointerCancel={releaseMove} onLostPointerCapture={releaseMove} onContextMenu={event => event.preventDefault()}><ChevronRight size={26} /></button>
+            <button type="button" className="touch-button touch-target" disabled={snapshot.phase !== 'playing'} onClick={cycleTarget}><Crosshair size={18} /><span>{t("Đổi mục tiêu")}</span></button>
+          </div>}
         </>}
         {snapshot.phase === 'countdown' && <div className="countdown"><span>{t("Sẵn sàng tiếp tục")}</span><strong>{Math.max(1, Math.ceil(snapshot.countdown / 1000))}</strong></div>}
-        <div className="mobile-note"><Keyboard size={28} /><strong>{t("Cần một bàn phím để sống sót.")}</strong><p>{t("Bản thử này dành cho máy tính. Hãy mở trên màn hình rộng và dùng bàn phím để chơi.")}</p></div>
+        {touch ? <div className="rotate-note" role="status"><RotateCcw size={30} /><strong>{t("Xoay dọc điện thoại để chơi")}</strong><p>{t("Màn dọc chừa đủ chỗ cho bàn phím và chiến trường.")}</p></div> : <div className="mobile-note"><Keyboard size={28} /><strong>{t("Cần một bàn phím để sống sót.")}</strong><p>{t("Bản thử này dành cho máy tính. Hãy mở trên màn hình rộng và dùng bàn phím để chơi.")}</p></div>}
       </div>
       <div className="game-footer"><div><button className="text-button" onClick={() => showPanel('help')}>{t("Hướng dẫn")}</button><button className="icon-button" onClick={() => void toggleFullscreen()} aria-label={fullscreen ? t("Thoát toàn màn hình") : t("Toàn màn hình")}>{fullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button></div></div>
     </section>
