@@ -1,0 +1,144 @@
+/* Touch play: the phone's on-screen keyboard types into an invisible field, and buttons replace the arrow keys and Tab. */
+.touch-controls, .rotate-note, .touch-typed { display: none; }
+
+.app.touch .touch-input {
+  position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; margin: 0; padding: 0;
+  opacity: 0; font-size: 16px; /* 16px keeps iOS from zooming in when the field gains focus. */
+}
+.app.touch .touch-typed {
+  display: block; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 19px; font-weight: 600; letter-spacing: .04em; line-height: 40px; color: #ffe2a0;
+}
+.app.touch .touch-typed.placeholder { font-size: 14px; font-weight: 400; letter-spacing: 0; color: #c7b591; }
+.app.touch .input-frame.needs-tap { border-color: #ffdc91; animation: touch-pulse 1.4s ease-in-out infinite; }
+.app.touch .input-frame.needs-tap .touch-typed { color: #ffe2a0; font-weight: 600; }
+@keyframes touch-pulse { 50% { box-shadow: 0 0 0 3px #ffdc9166; } }
+.app.touch.reduce-motion .input-frame.needs-tap { animation: none; }
+
+.app.touch .touch-controls { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.app.touch .touch-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 52px; height: 48px; padding: 0 10px;
+  border: 6px solid transparent; border-image: url('/assets/ui/fantasy/button-dark.png') 6 fill / 6px; border-radius: 0;
+  background: transparent; color: var(--ink); font-size: 13px; font-weight: 600; image-rendering: pixelated;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none;
+}
+.app.touch .touch-button:active:enabled { filter: brightness(1.35); color: #fff4d9; }
+.app.touch .touch-move { min-width: 58px; }
+.app.touch .touch-target > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.app.touch .item-button > kbd, .app.touch #typing-help { display: none; }
+.app.touch .typing-bottom { justify-content: flex-end; }
+
+/* Tablets keep the wide layout; the touch buttons sit in the battlefield's lower right corner. */
+@media (min-width: 761px) {
+  .app.touch .touch-controls { position: absolute; right: 2.5%; bottom: 3%; z-index: 6; gap: 6px; }
+  .app.touch .touch-button { min-width: 48px; padding: 0 6px; }
+  .app.touch .movement-help { display: none; }
+}
+
+/* Phones, and tablets held upright, stack the battlefield above the keyboard. */
+@media (max-width: 760px), (orientation: portrait) and (max-width: 1100px) {
+  .app.touch .mobile-note { display: none; }
+
+  /* Menu: the street scene on top, then the lobby and hero roster stacked and scrollable. */
+  .app.touch .game-stage { aspect-ratio: auto; max-height: none; display: flex; flex-direction: column; overflow: visible; }
+  .app.touch .phaser-host { position: relative; inset: auto; width: 100%; aspect-ratio: 16 / 9; flex: none; }
+  .app.touch .loading-state { display: flex; }
+  .app.touch .menu-screen { display: flex; flex-direction: column; gap: 16px; position: static; padding: 12px 0 16px; background: none; }
+  .app.touch .menu-copy.has-lobby { position: static; width: auto; max-height: none; padding: 10px; }
+  .app.touch .has-lobby .start-button { font-size: 16px; min-height: 52px; }
+  .app.touch .menu-secondary { justify-content: center; }
+  .app.touch .menu-secondary .text-button { min-height: 44px; font-size: 14px; }
+  .app.touch .hero-picker { position: static; width: auto; }
+  .app.touch .hero-picker legend { font-size: 17px; }
+  .app.touch .hero-picker legend span { font-size: 12px; }
+  .app.touch .hero-card { height: auto; min-height: 84px; }
+  .app.touch .hero-card > img { height: 40px; }
+  .app.touch .hero-card > span { font-size: 12px; }
+  .app.touch .hero-current, .app.touch .hero-skill-description > p.hero-combat-profile, .app.touch .hero-skill-description > p:last-child { font-size: 13px; }
+  .app.touch .lobby-heading h2 { font-size: 17px; }
+  .app.touch .lobby-code input { font-size: 26px; }
+  .app.touch .lobby-join input { font-size: 16px; }
+
+  /* Playing: the stage fills exactly the part of the screen the keyboard leaves visible. */
+  html.zvs-touch-play, html.zvs-touch-play body { overflow: hidden; overscroll-behavior: none; }
+  .zvs-touch-play .app.touch .game-stage {
+    position: fixed; left: 0; right: 0; top: var(--vv-top, 0px); height: var(--vv-h, 100dvh); z-index: 50;
+    display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "hud hud" "canvas canvas" "dock dock" "inv ctrl"; gap: 6px;
+    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
+    overflow: hidden; background: #17110e;
+  }
+  .zvs-touch-play .app.touch .phaser-host { grid-area: canvas; position: relative; aspect-ratio: auto; height: 100%; min-height: 0; }
+
+  .zvs-touch-play .app.touch .hud {
+    grid-area: hud; position: static; display: flex; align-items: center; gap: 12px; height: auto; min-height: 38px;
+  }
+  .app.touch .hud .health-block { width: auto; flex: 1 1 auto; min-width: 0; }
+  .app.touch .hud .heart-row { --heart-size: 15px; --heart-gap: 1px; margin-top: 3px; }
+  .app.touch .hud .health-title { font-size: 10px; min-height: 0; }
+  .app.touch .hud .time-block > span, .app.touch .hud .score-block > span { font-size: 9px; }
+  .app.touch .hud .time-block > strong { font-size: 16px; }
+  .app.touch .hud .score-block > strong { font-size: 17px; }
+  .app.touch .hud .combo-block { margin-top: 0; }
+  .app.touch .hud .combo-block strong { font-size: 16px; }
+  .app.touch .hud .combo-block span { font-size: 9px; }
+  .app.touch .hud .pause-button { width: 42px; height: 42px; min-width: 42px; }
+  .app.touch .hud .pause-button svg { width: 20px; height: 20px; }
+
+  .zvs-touch-play .app.touch .typing-dock {
+    grid-area: dock; position: static; left: auto; right: auto; bottom: auto; display: block;
+    padding: 4px 8px; border-width: 8px; border-image-width: 8px;
+  }
+  .app.touch .target-heading { font-size: 11px; }
+  .app.touch .target-heading svg { width: 14px; height: 14px; }
+  .app.touch .target-clue { margin-block: 2px 4px; }
+  .app.touch .target-prompt > strong { font-size: 16px; }
+  .app.touch .target-prompt > span, .app.touch .target-meaning, .app.touch .target-sentence { font-size: 13px; }
+  .app.touch .input-frame { min-height: 42px; gap: 8px; padding: 0 10px; }
+  .app.touch .input-frame > svg { width: 18px; }
+  .app.touch .input-state { font-size: 12px; }
+  .app.touch .combat-status { font-size: 11px; margin-top: 3px; }
+  .app.touch .typing-bottom { display: none; }
+
+  .zvs-touch-play .app.touch .inventory { grid-area: inv; position: static; display: flex; gap: 6px; }
+  .app.touch .item-button { width: 42px; height: 42px; }
+  .app.touch .item-button > img { width: 100%; height: 100%; }
+  .app.touch .item-button > span { font-size: 11px; }
+  .app.touch .active-effect { display: none; }
+  .zvs-touch-play .app.touch .touch-controls { grid-area: ctrl; gap: 6px; }
+  .app.touch .touch-button { height: 46px; min-width: 48px; padding: 0 6px; }
+  .app.touch .touch-move { min-width: 54px; }
+
+  /* Overlays stay inside the battlefield, just under the status row. */
+  .zvs-touch-play .app.touch .boss-hud { display: block; top: 50px; left: 10px; right: 10px; width: auto; z-index: 5; }
+  .app.touch .boss-hud > div:first-child, .app.touch .boss-hud strong { font-size: 11px; }
+  .app.touch .boss-hud > div > span:nth-last-child(2), .app.touch .boss-hud > div > span:last-child, .app.touch .rage-line { font-size: 10px; }
+  .zvs-touch-play .app.touch .combat-notice { display: block; top: 22%; left: 12px; right: 12px; font-size: 13px; z-index: 5; }
+  .zvs-touch-play .app.touch .countdown { display: flex; }
+  .zvs-touch-play .app.touch .world-interaction { display: grid; top: 50px; bottom: auto; left: auto; right: 10px; transform: none; z-index: 6; }
+  .zvs-touch-play .app.touch .world-healing { display: block; top: 50px; bottom: auto; z-index: 6; font-size: 11px; }
+  .app.touch .owned-upgrades, .app.touch .momentum-hud, .app.touch .movement-help, .app.touch .hero-skill-hud { display: none; }
+
+  .zvs-touch-play .app.touch .upgrade-picker {
+    top: 8px; bottom: 8px; left: 8px; right: 8px; width: auto; transform: none; animation: none; z-index: 60;
+    align-content: start; overflow-y: auto; padding: 10px; background: #170f09f2;
+  }
+  .app.touch .upgrade-title { flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+  .app.touch .upgrade-title > strong { font-size: 1.2rem; }
+  .app.touch .upgrade-cards { grid-template-columns: 1fr; }
+  .app.touch .upgrade-card { min-height: 0; padding: 8px 10px; }
+  .app.touch .upgrade-card > kbd { display: none; }
+}
+
+/* Landscape phones leave almost no room once the keyboard opens, so ask for portrait. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .app.touch .rotate-note {
+    position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 24px; text-align: center; background: #17110ef2; color: var(--ink);
+  }
+  .app.touch .rotate-note svg { color: var(--accent); }
+  .app.touch .rotate-note strong { font-size: 20px; color: #ffe0a1; }
+  .app.touch .rotate-note p { font-size: 13px; color: var(--muted); max-width: 34ch; }
+}
+
+.touch-tip { margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--muted); text-align: center; }

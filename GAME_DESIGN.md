@@ -215,3 +215,10 @@ Tổng kết chọn ba từ thật sự đã gặp, ưu tiên từ cần xem l�
 Mỗi lần vào có phòng riêng với PIN sáu số; nhập PIN để vào sảnh người khác. Tối đa bốn người, không chọn cùng hero. Chủ phòng bắt đầu và có thể mở lại sảnh sau trận. Cùng một thế giới/quái/kho từ/điểm đội; HP, vị trí, input, vật phẩm và kỹ năng theo từng người. Từ được giữ độc quyền ngay khi chọn, nhả khi hoàn thành lớp từ/đổi mục tiêu/mất kết nối/rời phòng. Người hết HP chờ đồng đội; thua khi cả đội hết HP. Lịch sử tránh lặp của đội là hợp lịch sử thành viên; từ mới xuất hiện được lưu cho tất cả.
 - Reduced Motion giữ nguyên luật và thời gian gameplay.
 - Đo hiệu năng trên thiết bị/browser mục tiêu sau khi xác định cấu hình; không cam kết FPS khi chưa đo.
+
+## Chơi trên điện thoại cảm ứng — 03/12/2026
+
+- Máy có con trỏ cảm ứng (`pointer: coarse`) bật chế độ chạm: bàn phím ảo gõ vào một ô ẩn luôn chứa một dấu cách, nên phím xóa vẫn hoạt động khi từ còn trống. Chữ có dấu từ bàn phím Telex (ư, đ, dấu thanh) được quy về chữ Latin; vẫn nên dùng bàn phím English.
+- Màn dọc (điện thoại, iPad dựng đứng): khi đang chơi, khung trận lấp đúng phần màn hình bàn phím chừa lại (`visualViewport`), xếp từ trên xuống: trạng thái, chiến trường, ô gõ, rồi hàng vật phẩm và nút ◀ ▶ ⌖. Menu và chọn anh hùng xếp dọc, cuộn được.
+- Xoay ngang trên điện thoại thì trận tự tạm dừng và hiện lời nhắc xoay dọc.
+- Có manifest và icon để thêm vào màn hình chính (chạy toàn màn hình, hướng dọc). Máy tính bàn giữ nguyên cách chơi cũ.
