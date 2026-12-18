@@ -1,8 +1,9 @@
 # Every push to main (or practice-mode): test and build the game on GitHub,
-# then ship the built files to the Elite Pathway VPS, where Caddy serves them
-# and the platform's notebook opens them with `?practice=` (Games tab).
+# then ship it to the Elite Pathway VPS: Caddy serves dist/ and the platform's
+# notebook opens it with `?practice=` (Games tab); the room/deck server
+# (backend/, Dockerfile) runs there as the game-api container for co-op.
 #
-# The VPS has no checkout of this repo. dist/ is sent as a tarball over SSH to
+# The VPS has no checkout of this repo. The build is sent as a tarball over SSH to
 # a key that can only run `deploy/auto-deploy.sh game` in the platform repo
 # checkout (forced command, see that repo's deploy/setup-auto-deploy.sh game).
 #
@@ -37,7 +38,7 @@ jobs:
           node-version: 22
       - run: corepack enable && pnpm install --frozen-lockfile
       # The scripts/ tests need source assets that are not in git; the game itself is under src/.
-      - run: pnpm exec vitest run src
+      - run: pnpm exec vitest run src backend
       - run: pnpm build
       - name: Send the build to the VPS
         env:
@@ -63,7 +64,7 @@ jobs:
               esac
             done > ~/.ssh/known_hosts
           ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null || { echo "::error::VPS_SSH_KEY is not a valid private key (copy it again, BEGIN and END lines included)"; exit 1; }
-          tar -C dist -czf - . |
+          tar -czf - dist backend Dockerfile .dockerignore public/vocabulary/en-vi.json public/vocabulary/english-definitions.json |
             ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
               -o ServerAliveInterval=30 -o ServerAliveCountMax=10 \
               "$user@$host" "$GITHUB_SHA"

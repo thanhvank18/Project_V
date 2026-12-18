@@ -137,7 +137,7 @@ export function createRequestHandler(vocabulary, { corsOrigins = '*', customDeck
     const current = now();
     if (current - window >= 60_000) { window = current; total = 0; }
     for (const [key, record] of rates) if (current - record.at >= 10 * 60_000) rates.delete(key);
-    // Railway replaces X-Real-IP at its ingress. Never trust caller-supplied forwarding headers elsewhere.
+    // Railway (or a proxy that overwrites it, TRUST_PROXY_REAL_IP=1) sets X-Real-IP. Never trust caller-supplied forwarding headers otherwise.
     const forwarded = request.headers['x-real-ip'];
     const ip = trustRailwayProxy && typeof forwarded === 'string' && isIP(forwarded)
       ? forwarded : request.socket.remoteAddress ?? 'unknown';
@@ -242,7 +242,7 @@ export async function startServer({ port = parsePort(process.env.PORT), root = P
   const english = JSON.parse(await readFile(path.join(root, 'public', 'vocabulary', 'english-definitions.json'), 'utf8'));
   const vocabulary = await loadVocabulary(root, { englishDefinitions: english });
   const customDecks = await new roomRuntime.CustomDeckStore(customDeckDir).init();
-  const handle = createRequestHandler(vocabulary, { corsOrigins, customDecks, trustRailwayProxy: !!process.env.RAILWAY_ENVIRONMENT_ID });
+  const handle = createRequestHandler(vocabulary, { corsOrigins, customDecks, trustRailwayProxy: !!process.env.RAILWAY_ENVIRONMENT_ID || process.env.TRUST_PROXY_REAL_IP === '1' });
   const server = createServer((request, response) => {
     Promise.resolve(handle(request, response)).catch(error => {
       console.error('[vocabulary-api] Request failed:', error.message);

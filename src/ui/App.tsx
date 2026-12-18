@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { BookOpen, Crosshair, Heart, Keyboard, Maximize2, Minimize2, Music2, Pause, Play, RotateCcw, Shield, SkipForward, Skull, Sparkles, Star, Trophy, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import { RoomClient } from '../game/RoomClient';
 import type { CustomDeck } from '../game/customDeck';
+import { createCustomDeck } from '../game/customDeckApi';
+import { practiceReturnUrl, rememberPracticeReturn } from '../game/practiceReturn';
 import { getHeroCharacter } from '../game/characterCatalog';
 import { getHeroCombat } from '../game/heroCombat';
 import { CombatStatus, HealthMeter } from './CombatFeedback';
@@ -66,6 +68,19 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
   const { t, language, locale, setLanguage } = useLanguage();
   /** A notebook practice deck (`?practice=`): solo, no room, leaderboard or expiry. */
   const practice = customDeck?.practice === true;
+  const backToPractice = practice ? null : practiceReturnUrl();
+  const [coopState, setCoopState] = useState<'idle' | 'busy' | 'failed'>('idle');
+  /** Co-op on the notebook words: upload them as a shared deck (24 h) and open its room flow. */
+  const startPracticeCoop = async () => {
+    if (!customDeck || coopState === 'busy') return;
+    setCoopState('busy');
+    try {
+      const shared = await createCustomDeck({ title: customDeck.title, language: customDeck.language, entries: customDeck.entries, damageMode: customDeck.damageMode });
+      rememberPracticeReturn();
+      location.assign(`${location.pathname}?deck=${encodeURIComponent(shared.id)}`);
+    } catch { setCoopState('failed'); }
+  };
+  const openInfinity = () => { rememberPracticeReturn(); location.assign(location.pathname); };
   const [seenWords, setSeenWords] = useState(() => new Set([...Object.keys(initialProgress.seenWords ?? {}), ...Object.keys(initialProgress.words)]));
   const [engine] = useState(() => new RoomClient(initialProgress, word => {
     if (!customDeck) markWordSeen(word);
@@ -262,9 +277,12 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
     </header>
 
     {(customDeck || (!playing && onCreateMode)) && <div className="custom-deck-bar">
-      {practice && customDeck ? <div><strong>{customDeck.title}</strong><span>{t('Luyện {0} từ trong sổ tay của bạn', [customDeck.entries.length])}</span></div>
+      {practice && customDeck ? <div><strong>{customDeck.title}</strong><span>{t('Luyện {0} từ trong sổ tay của bạn', [customDeck.entries.length])}</span>{coopState === 'failed' && <span role="alert">{t('Chưa mở được phòng co-op. Hãy thử lại.')}</span>}</div>
         : customDeck ? <div><strong>{customDeck.title}</strong><span>{t('Tên người chơi: {0}', [room.players.find(player => player.id === room.selfId)?.name ?? customPlayerName ?? ''])}</span><span>{t(customDeck.damageMode === 'one-hit' ? 'Một chạm là chết' : 'Máu bằng trái tim')}</span><span>{t('Hết hạn {0}', [new Date(customDeck.expiresAt).toLocaleString(locale)])}</span></div> : <span>{t('Chơi với bộ từ của bạn')}</span>}
-      <div>{customDeck && !practice && <a href={location.pathname}>{t('Về game chính')}</a>}{!playing && onCreateMode && <button className="text-button" onClick={onCreateMode}>{t('Tạo bộ câu hỏi')}</button>}</div>
+      <div>{backToPractice && !playing && <a href={backToPractice}>{t('← Từ trong sổ tay')}</a>}
+        {practice && !playing && <><button className="text-button" disabled={coopState === 'busy'} onClick={() => void startPracticeCoop()}>{t(coopState === 'busy' ? 'Đang mở phòng…' : 'Chơi co-op với bạn bè')}</button>
+          <button className="text-button" onClick={openInfinity}>{t('Chế độ vô tận · toàn bộ từ điển')}</button></>}
+        {customDeck && !practice && <a href={location.pathname}>{t('Về game chính')}</a>}{!playing && onCreateMode && <button className="text-button" onClick={onCreateMode}>{t('Tạo bộ câu hỏi')}</button>}</div>
     </div>}
 
     <section className="game-wrap" aria-label={t("Khu vực trò chơi")}>
