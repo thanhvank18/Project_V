@@ -649,5 +649,10 @@
   "← Từ trong sổ tay": "← Notebook words",
   "Đang mở phòng…": "Opening a room…",
   "Chơi co-op với bạn bè": "Play co-op with friends",
-  "Chế độ vô tận · toàn bộ từ điển": "Infinity · the whole dictionary"
+  "Chế độ vô tận · toàn bộ từ điển": "Infinity · the whole dictionary",
+  "Mở {0} rồi nhập mã phòng {1}": "Open {0} and enter room code {1}",
+  "Đã sao chép link mời và mã phòng.": "Invite link and room code copied.",
+  "Chọn link và mã phòng ở trên để sao chép thủ công.": "Select the link and room code above to copy them by hand.",
+  "Sao chép link mời và mã phòng": "Copy invite link and room code",
+  "Link mời": "Invite link"
 }
