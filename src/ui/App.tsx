@@ -64,6 +64,8 @@ function Modal({ title, onClose, children, className = '' }: { title: string; on
 
 export function App({ initialProgress, wordBank = WORDS, customDeck, customPlayerName, onCreateMode, onDeckExpired }: { initialProgress: Progress; wordBank?: readonly Word[]; customDeck?: CustomDeck; customPlayerName?: string; onCreateMode?: () => void; onDeckExpired?: () => void }) {
   const { t, language, locale, setLanguage } = useLanguage();
+  /** A notebook practice deck (`?practice=`): solo, no room, leaderboard or expiry. */
+  const practice = customDeck?.practice === true;
   const [seenWords, setSeenWords] = useState(() => new Set([...Object.keys(initialProgress.seenWords ?? {}), ...Object.keys(initialProgress.words)]));
   const [engine] = useState(() => new RoomClient(initialProgress, word => {
     if (!customDeck) markWordSeen(word);
@@ -251,7 +253,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
       <p className="header-tagline">Learn English.<br /><strong>Live another day.</strong></p>
       <div className="header-actions">
         <LanguagePicker disabled={Boolean(customDeck) || Boolean(room.languagePending) || snapshot.phase !== 'menu' || room.status === 'connecting' || room.status === 'disconnected' || (room.status === 'lobby' && room.selfId !== room.hostId)} title={t(customDeck ? 'Ngôn ngữ do người tạo bộ câu hỏi chọn.' : room.status === 'lobby' && room.selfId !== room.hostId ? 'Chủ phòng chọn ngôn ngữ trước trận.' : 'Đổi ngôn ngữ trước khi bắt đầu trận.')} />
-        {customDeck ? <button className="text-button" onClick={() => showPanel('leaderboard')} aria-haspopup="dialog"><Trophy size={18} />{t('Bảng danh vọng')}</button> : <span className="record"><Trophy size={18} /><span>{t("Kỷ lục")}<strong>{progress.highScore.toLocaleString(locale)}</strong></span></span>}
+        {practice ? null : customDeck ? <button className="text-button" onClick={() => showPanel('leaderboard')} aria-haspopup="dialog"><Trophy size={18} />{t('Bảng danh vọng')}</button> : <span className="record"><Trophy size={18} /><span>{t("Kỷ lục")}<strong>{progress.highScore.toLocaleString(locale)}</strong></span></span>}
         <button className="icon-button" onClick={() => setSettings(s => ({ ...s, muted: !s.muted }))} aria-pressed={settings.muted} aria-label={settings.muted ? t("Bật âm thanh") : t("Tắt âm thanh")} title={settings.muted ? t("Bật âm thanh") : t("Tắt âm thanh")}>{settings.muted ? <VolumeX size={20} /> : <Volume2 size={20} />}</button>
         <button className={`icon-button ${settings.reducedMotion ? 'selected' : ''}`} onClick={() => setSettings(s => ({ ...s, reducedMotion: !s.reducedMotion }))} aria-pressed={settings.reducedMotion} aria-label={t("Giảm chuyển động")} title={t("Giảm chuyển động")}><Sparkles size={20} /></button>
         <button className="icon-button" onClick={() => showPanel('audio')} aria-label={t("Nhạc và âm thanh")} aria-haspopup="dialog" title={t("Nhạc và âm thanh")}><Music2 size={20} /></button>
@@ -260,8 +262,9 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
     </header>
 
     {(customDeck || (!playing && onCreateMode)) && <div className="custom-deck-bar">
-      {customDeck ? <div><strong>{customDeck.title}</strong><span>{t('Tên người chơi: {0}', [room.players.find(player => player.id === room.selfId)?.name ?? customPlayerName ?? ''])}</span><span>{t(customDeck.damageMode === 'one-hit' ? 'Một chạm là chết' : 'Máu bằng trái tim')}</span><span>{t('Hết hạn {0}', [new Date(customDeck.expiresAt).toLocaleString(locale)])}</span></div> : <span>{t('Chơi với bộ từ của bạn')}</span>}
-      <div>{customDeck && <a href={location.pathname}>{t('Về game chính')}</a>}{!playing && onCreateMode && <button className="text-button" onClick={onCreateMode}>{t('Tạo bộ câu hỏi')}</button>}</div>
+      {practice && customDeck ? <div><strong>{customDeck.title}</strong><span>{t('Luyện {0} từ trong sổ tay của bạn', [customDeck.entries.length])}</span></div>
+        : customDeck ? <div><strong>{customDeck.title}</strong><span>{t('Tên người chơi: {0}', [room.players.find(player => player.id === room.selfId)?.name ?? customPlayerName ?? ''])}</span><span>{t(customDeck.damageMode === 'one-hit' ? 'Một chạm là chết' : 'Máu bằng trái tim')}</span><span>{t('Hết hạn {0}', [new Date(customDeck.expiresAt).toLocaleString(locale)])}</span></div> : <span>{t('Chơi với bộ từ của bạn')}</span>}
+      <div>{customDeck && !practice && <a href={location.pathname}>{t('Về game chính')}</a>}{!playing && onCreateMode && <button className="text-button" onClick={onCreateMode}>{t('Tạo bộ câu hỏi')}</button>}</div>
     </div>}
 
     <section className="game-wrap" aria-label={t("Khu vực trò chơi")}>
@@ -276,7 +279,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
         {!ready && <div className="loading-state" role="status"><Skull size={42} /><strong>{(loadError && t(loadError)) || t("Đang chuẩn bị thành phố…")}</strong>{loadError && <button className="button primary" onClick={() => location.reload()}>{t("Tải lại trang")}</button>}</div>}
         {snapshot.phase === 'menu' && ready && <div className="menu-screen">
           <div className="menu-copy has-lobby">
-            <MultiplayerLobby room={room} onJoin={pin => engine.joinRoom(pin)} onCreate={() => engine.createRoom()} onOffline={() => engine.playOffline()} />
+            {!practice && <MultiplayerLobby room={room} onJoin={pin => engine.joinRoom(pin)} onCreate={() => engine.createRoom()} onOffline={() => engine.playOffline()} />}
             {customDeck || snapshot.vocabulary.remaining > 0 ? <button className="button primary start-button" disabled={!canStart} onClick={() => start('survival')}><Crosshair size={21} /> {room.status === 'lobby' && room.selfId !== room.hostId ? t("Chờ chủ phòng bắt đầu") : t("Bắt đầu sinh tồn")}</button> : <button className="button primary start-button" onClick={() => showPanel('collection')}><BookOpen size={21} />{t(" Xem từ đã gặp")}</button>}
             <div className="menu-secondary"><button className="text-button" disabled={!canStart || !snapshot.vocabulary.bossReady} title={snapshot.vocabulary.bossReady ? t("Đấu Tank với các từ dài chưa gặp") : t("Cần ít nhất 9 từ dài chưa gặp để đấu Tank")} onClick={() => start('boss')}><Shield size={17} />{t(" Tập đấu Boss")}</button><button className="text-button" onClick={() => showPanel('help')}><Keyboard size={18} />{t(" Cách chơi")}</button></div>
           </div>
@@ -330,7 +333,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
       <div className="game-footer"><div><button className="text-button" onClick={() => showPanel('help')}>{t("Hướng dẫn")}</button><button className="icon-button" onClick={() => void toggleFullscreen()} aria-label={fullscreen ? t("Thoát toàn màn hình") : t("Toàn màn hình")}>{fullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button></div></div>
     </section>
 
-    {customDeck && <footer className="page-footer"><span>{t('Bộ tự tạo có thể chơi lại trong thời hạn của link.')}</span></footer>}
+    {customDeck && !practice && <footer className="page-footer"><span>{t('Bộ tự tạo có thể chơi lại trong thời hạn của link.')}</span></footer>}
     {saveError && <p className="storage-notice" role="status">{t(saveError)}</p>}
 
     {snapshot.phase === 'paused' && !panel && <Modal title={room.status === 'disconnected' || room.status === 'connecting' ? t("Đang mất kết nối phòng") : t("Nghỉ lấy hơi.")} onClose={room.status === 'disconnected' || room.status === 'connecting' ? () => engine.connect() : resume} className="pause-modal">
@@ -378,7 +381,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
       {room.error && <p className="lobby-feedback" role="status">{t(room.error)}</p>}
       <div className="result-score"><Trophy size={24} /><strong>{summary.score.toLocaleString(locale)}</strong><span>{teamRun ? t("điểm cả đội") : t("điểm")}</span></div>
       <div className="result-stats"><div><strong>{summary.kills}</strong><span>{teamRun ? t("quái cả đội hạ") : 'zombie'}</span></div><div><strong>{summary.words}</strong><span>{teamRun ? t("từ cả đội") : t("từ hoàn thành")}</span></div><div><strong>{Math.round(summary.accuracy)}%</strong><span>{teamRun ? t("chính xác đội") : t("chính xác")}</span></div><div><strong>{Math.round(summary.wpm)}</strong><span>{teamRun ? t("WPM cả đội") : 'WPM'}</span></div><div><strong>{summary.bestCombo}</strong><span>{teamRun ? t("combo đội") : t("combo cao nhất")}</span></div></div>
-      {customDeck && <>
+      {customDeck && !practice && <>
         <p className="deck-result-status" role="status">{t(room.status === 'offline' ? 'Chơi ngoại tuyến không được xếp hạng.'
           : room.leaderboard?.status === 'saved' ? 'Bảng danh vọng đã cập nhật.'
             : room.leaderboard?.status === 'failed' ? 'Chưa lưu được kết quả trên bảng danh vọng.'
@@ -390,7 +393,7 @@ export function App({ initialProgress, wordBank = WORDS, customDeck, customPlaye
       {learningStatus}
       <button className="text-button" onClick={() => showPanel('collection')}><BookOpen size={17} />{t(" Mở sổ từ đã gặp")}</button>
       <div className="summary-actions">{customDeck || snapshot.vocabulary.remaining > 0 ? <button className="button primary" disabled={!canReplay} onClick={() => start('survival')}><RotateCcw size={18} /> {canReplay ? t("Chơi trận mới") : t("Chờ chủ phòng chơi tiếp")}</button> : <button className="button primary" onClick={() => showPanel('collection')}><BookOpen size={18} />{t(" Xem từ đã gặp")}</button>}<button className="button secondary" onClick={home}>{online ? room.selfId === room.hostId ? t("Về sảnh phòng") : t("Rời phòng") : t("Về màn bắt đầu")}</button></div>
-      <p className="save-caption">{customDeck ? t('Bạn có thể luyện lại toàn bộ bộ câu hỏi đến khi link hết hạn.') : (saveError && t(saveError)) || t("{0} được lưu trên trình duyệt này. WPM = {1}ký tự đúng có hiệu lực ÷ 5 ÷ phút chơi.", [teamRun ? t("Kết quả chung của đội") : t("Kết quả"), teamRun ? t("tổng ") : ''])}</p>
+      <p className="save-caption">{practice ? t('Chơi lại để ôn thêm các từ này.') : customDeck ? t('Bạn có thể luyện lại toàn bộ bộ câu hỏi đến khi link hết hạn.') : (saveError && t(saveError)) || t("{0} được lưu trên trình duyệt này. WPM = {1}ký tự đúng có hiệu lực ÷ 5 ÷ phút chơi.", [teamRun ? t("Kết quả chung của đội") : t("Kết quả"), teamRun ? t("tổng ") : ''])}</p>
     </Modal>}
   </main>;
 }

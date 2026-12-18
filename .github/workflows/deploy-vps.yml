@@ -1,0 +1,69 @@
+# Every push to main (or practice-mode): test and build the game on GitHub,
+# then ship the built files to the Elite Pathway VPS, where Caddy serves them
+# and the platform's notebook opens them with `?practice=` (Games tab).
+#
+# The VPS has no checkout of this repo. dist/ is sent as a tarball over SSH to
+# a key that can only run `deploy/auto-deploy.sh game` in the platform repo
+# checkout (forced command, see that repo's deploy/setup-auto-deploy.sh game).
+#
+# Repository secrets (Settings -> Secrets and variables -> Actions), printed by
+# `bash deploy/setup-auto-deploy.sh game` on the VPS:
+#   VPS_HOST, VPS_USER, VPS_KNOWN_HOSTS, VPS_SSH_KEY
+# Without them the build still runs and the deploy step is skipped.
+
+name: Deploy to VPS
+
+on:
+  push:
+    branches: [main, practice-mode]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Test, build and deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable && pnpm install --frozen-lockfile
+      # The scripts/ tests need source assets that are not in git; the game itself is under src/.
+      - run: pnpm exec vitest run src
+      - run: pnpm build
+      - name: Send the build to the VPS
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          HOST: ${{ secrets.VPS_HOST }}
+          USER_NAME: ${{ secrets.VPS_USER }}
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$HOST" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::warning::VPS secrets are not set yet (run deploy/setup-auto-deploy.sh game on the VPS); skipping the deploy."
+            exit 0
+          fi
+          host="$(printf '%s' "$HOST" | tr -d '\r\n[:space:]')"
+          user="$(printf '%s' "${USER_NAME:-ubuntu}" | tr -d '\r\n[:space:]')"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' |
+            while IFS= read -r line; do
+              case "$line" in
+                ssh-*|ecdsa-*|sk-*) echo "$host $line" ;;
+                *) echo "$line" ;;
+              esac
+            done > ~/.ssh/known_hosts
+          ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null || { echo "::error::VPS_SSH_KEY is not a valid private key (copy it again, BEGIN and END lines included)"; exit 1; }
+          tar -C dist -czf - . |
+            ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 -o ServerAliveCountMax=10 \
+              "$user@$host" "$GITHUB_SHA"

@@ -8,6 +8,7 @@ import '@fontsource/be-vietnam-pro/700.css';
 import { App } from './ui/App';
 import { emptyProgress, loadProgress } from './game/storage';
 import { loadDictionary } from './game/dictionary';
+import { decodePracticeDeck } from './game/practiceDeck';
 import type { Progress, Word } from './game/types';
 import { LanguagePicker, LanguageProvider, useLanguage } from './ui/LanguageContext';
 import './ui/styles.css';
@@ -24,8 +25,24 @@ function GameRoute() {
   const query = new URLSearchParams(location.search);
   return <Suspense fallback={<main className="dictionary-loading" role="status">{t('Đang tải…')}</main>}>
     {query.get('create') === '1' ? <CreateMode onClose={goHome} onCreated={deck => location.assign(`${location.pathname}?deck=${encodeURIComponent(deck.id)}`)} />
+      : query.has('practice') ? <PracticeGame param={query.get('practice')} />
       : query.has('deck') ? <CustomDeckGame id={query.get('deck')!} onHome={goHome} onCreate={goCreate} /> : <Bootstrap />}
   </Suspense>;
+}
+
+/** `?practice=`: a deck of words saved in the Elite Pathway notebook, played solo. */
+function PracticeGame({ param }: { param: string | null }) {
+  const { t, language, setLanguage } = useLanguage();
+  const [deck] = useState(() => decodePracticeDeck(param));
+  const [progress] = useState(emptyProgress);
+  useEffect(() => { if (deck) setLanguage(deck.language); }, [deck, setLanguage]);
+  if (deck && language === deck.language) return <App initialProgress={progress} customDeck={deck} />;
+  return <main className="dictionary-loading">
+    <div role={deck ? 'status' : 'alert'}>
+      <strong>{t(deck ? 'Đang mở bộ từ luyện tập…' : 'Chưa đọc được bộ từ luyện tập.')}</strong>
+      {!deck && <p>{t('Hãy mở lại trò chơi từ sổ tay từ vựng.')}</p>}
+    </div>
+  </main>;
 }
 
 function Bootstrap() {

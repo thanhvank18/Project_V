@@ -8,7 +8,11 @@ export interface CustomDeckEntry {
   type: CustomQuestionType; sentence?: string;
 }
 export interface CustomDeckInput { title: string; language: 'vi' | 'en'; entries: CustomDeckEntry[]; damageMode?: DamageMode }
-export interface CustomDeck extends CustomDeckInput { id: string; createdAt: number; expiresAt: number }
+export interface CustomDeck extends CustomDeckInput {
+  id: string; createdAt: number; expiresAt: number;
+  /** A notebook practice deck from `?practice=`: solo on this device, no room, leaderboard or expiry. */
+  practice?: boolean;
+}
 export interface CustomDeckError { row?: number; field: string; message: string }
 
 const PARTS = new Set<PartOfSpeech>(['noun', 'verb', 'adjective', 'adverb', 'preposition', 'pronoun',

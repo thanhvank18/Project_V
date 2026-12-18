@@ -114,7 +114,7 @@ export class RoomClient implements EnginePort {
   }
 
   connect(): void {
-    if (!this.activeDeck()) return;
+    if (!this.activeDeck() || this.customDeck?.practice) return;
     if (this.customDeck && !this.playerName) { this.update({ status: 'disconnected', error: 'Hãy nhập tên người chơi trước khi vào phòng.' }); return; }
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) return;
     this.disposed = false; clearTimeout(this.retryTimer); clearTimeout(this.timeout);
@@ -360,6 +360,7 @@ export class RoomClient implements EnginePort {
   }
   /** Solo play runs on this device with no network delay; rooms open only for co-op, shared decks or a saved seat. */
   open(): void {
+    if (this.customDeck?.practice) { this.playOffline(); return; }
     if (this.customDeck || this.resumeToken) this.connect();
     else this.playOffline();
   }
@@ -384,12 +385,12 @@ export class RoomClient implements EnginePort {
 
   private activeDeck(): boolean {
     if (this.state.status === 'expired') return false;
-    if (this.customDeck && Date.now() >= this.customDeck.expiresAt) { this.expireDeck(); return false; }
+    if (this.customDeck && !this.customDeck.practice && Date.now() >= this.customDeck.expiresAt) { this.expireDeck(); return false; }
     return true;
   }
   private watchExpiry(): void {
     clearTimeout(this.expiryTimer);
-    if (this.customDeck && this.activeDeck()) this.expiryTimer = setTimeout(() => this.expireDeck(), Math.max(0, this.customDeck.expiresAt - Date.now()));
+    if (this.customDeck && !this.customDeck.practice && this.activeDeck()) this.expiryTimer = setTimeout(() => this.expireDeck(), Math.max(0, this.customDeck.expiresAt - Date.now()));
   }
   private expireDeck(error = 'Liên kết bộ từ đã hết hạn sau 24 giờ.'): void {
     this.dispose(); this.local.toMenu(); this.remote = this.displaySnapshot = null; this.remoteEnemies = []; this.remoteObjects = []; this.events = [];
